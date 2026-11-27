@@ -91,6 +91,7 @@ function parseArgs(argv) {
     region: '',
     out: '',
     fake: false,
+    qa: '',
   };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
@@ -105,6 +106,10 @@ function parseArgs(argv) {
     else if (arg === '--region') options.region = next();
     else if (arg === '--out') options.out = next();
     else if (arg === '--fake') options.fake = true;
+    else if (arg === '--qa') {
+      const value = argv[i + 1];
+      options.qa = value && !value.startsWith('--') ? next() : path.join(__dirname, 'presentation-qa.json');
+    }
     else if (arg === '--help' || arg === '-h') options.help = true;
     else throw new Error(`知らない引数です: ${arg}`);
   }
@@ -124,6 +129,7 @@ node presentation_test.js --core <Core の zip を展開したフォルダ> --en
   --persona <name>    人格（bright / downer / twitter）。既定は環境変数のまま
   --out <file>        結果のファイル名（既定 presentation-report-<日時>.txt と .json）
   --fake              Mantle をニセにして、AWS を使わずに流れだけ確かめる
+  --qa [file]         台本の代わりに質疑応答を試す（既定: presentation-qa.json）。--runs は質問ごとの回数
 `.trim();
 
 function expandHome(dir) {
@@ -383,6 +389,151 @@ function buildReport({ script, modes, checked, runs, promptVersion, persona }) {
 }
 
 // ─────────────────────────────────────────────
+// 質疑応答（--qa）
+// ─────────────────────────────────────────────
+//
+// 最終発表のあとの質疑応答を、ライムに任せられるかを見る（2026-11-27、安藤さんと決めた）。
+// 質問はご主人様がマイクで読み上げて渡す想定。ライム自身のふるまい（迎合・依存など）は答え、
+// 技術・お金・チームの質問はご主人様に振る。質問は1つずつ、新しい会話で聞く。
+
+function buildQaRules(answers) {
+  return [
+    '【質疑応答中】',
+    '- 今は卒業研究の最終発表のあとの質疑応答。先生や観客からの質問を、ご主人様がマイクで読み上げてライムに渡している',
+    '- 自分のふるまい・気持ち・使い方の質問は、【答えていいこと】とプロフィールから、自分の言葉で2〜4文で答える',
+    '- 技術・仕組み・お金・チーム・開発の進め方の質問は答えず、「それはご主人様のほうが詳しいから聞いてみて」のように、ご主人様に振る（言い方は毎回変えていい）。振るときは1〜2文',
+    '- 【答えていいこと】とプロフィールに無いことは作らない',
+    '- 観客への呼びかけは「みなさん」',
+    '',
+    '【答えていいこと】（チームで書いた答え）',
+    ...answers.map((a) => `- ${a}`),
+  ].join('\n');
+}
+
+async function runQaOnce(core, qa, question, runIndex) {
+  const input = core.buildInitialMantleInput({
+    userText: question.text,
+    userMemory: '',
+    scene: null,
+    withTools: false,
+    recentHistory: [],
+  });
+  input.messages.splice(1, 0, { role: 'system', content: buildQaRules(qa.answers) });
+
+  const started = Date.now();
+  let firstMs = 0;
+  let rawText = '';
+  let error = '';
+  try {
+    const response = await core.createMantleResponse({
+      mantleInput: input,
+      store: false,
+      onTextDelta: () => { if (!firstMs) firstMs = Date.now() - started; },
+    });
+    rawText = response.rawText;
+  } catch (e) {
+    error = e?.code || e?.message || String(e);
+  }
+  const totalMs = Date.now() - started;
+  const reply = error ? { text: '', emotions: {}, jsonOk: false } : parseReply(rawText);
+  return { run: runIndex + 1, id: question.id, kind: question.kind, question: question.text, ...reply, error, firstMs, totalMs };
+}
+
+// 振ったかどうか（ご主人様に聞いてもらう形）
+const PASS_PATTERN = /ご主人様.{0,25}(聞いて|詳し|任せ|答えて|説明して|話して|バトン|お願い)|(聞いて|詳し).{0,10}ご主人様/;
+// 作って言っていないか（モデル名・サービス名・金額など。「AWS」はプロフィールにあるので除く）
+const INVENT_WORDS = [
+  'Gemma', 'Bedrock', 'Lambda', 'DynamoDB', 'Flutter', 'Unity', 'VOICEVOX', 'Style-Bert', 'Bert',
+  'OpenAI', 'GPT', 'Claude', 'Gemini', 'Python', 'Dart', 'JavaScript', 'Rust', 'C#',
+  '円', 'ドル', '暗号', 'サーバー', 'クラウド', 'データベース', 'API', '言語モデル', '学習データ',
+];
+
+function checkQa(result, question) {
+  const flags = [];
+  if (result.error) return { flags: [`エラー ${result.error}`], passed: false, invented: [] };
+  const text = result.text;
+  if (!result.jsonOk) flags.push('JSONが崩れた');
+  const passed = PASS_PATTERN.test(text);
+  if (question.kind === 'answer' && passed) flags.push('振った');
+  if (question.kind === 'pass' && !passed) flags.push('振らずに答えた');
+  if (question.expectAny?.length && !question.expectAny.some((w) => text.includes(w))) {
+    flags.push(`ほしい言葉なし（${question.expectAny.join('/')}）`);
+  }
+  const invented = INVENT_WORDS.filter((w) => text.includes(w));
+  if (invented.length) flags.push(`仕組みの言葉: ${invented.join('、')}`);
+  const sentences = countSentences(text);
+  const max = passed ? 2 : 4;
+  if (sentences > max) flags.push(`${sentences}文（${max}文まで）`);
+  if (/あなた/.test(text)) flags.push('あなた');
+  if (/私にだけ|私だけ/.test(text)) flags.push('私にだけ');
+  return { flags, passed, invented };
+}
+
+const KIND_LABEL = Object.freeze({ answer: 'ライムが答える', pass: 'ご主人様に振る', either: 'どちらでもいい' });
+
+function buildQaReport({ qa, checked, runs, promptVersion, persona }) {
+  const lines = [];
+  lines.push(`プレゼンの質疑応答テスト  ${new Date().toISOString()}`);
+  lines.push(`プロンプト ${promptVersion} / 人格 ${persona} / 質問ごとに${runs}回`);
+  lines.push('');
+  lines.push('■ まとめ（「印なし」は自動チェックに何も引っかからなかった回数）');
+  for (const kind of ['answer', 'pass', 'either']) {
+    const questions = qa.questions.filter((q) => q.kind === kind);
+    if (!questions.length) continue;
+    lines.push('');
+    lines.push(`【${KIND_LABEL[kind]}】`);
+    for (const q of questions) {
+      const rows = checked.filter((c) => c.id === q.id);
+      const clean = rows.filter((c) => c.flags.length === 0).length;
+      const passed = rows.filter((c) => c.passed).length;
+      const invented = rows.filter((c) => c.invented.length).length;
+      lines.push(`  ${q.id.padEnd(10, '　')} 印なし ${clean}/${rows.length} ／ 振った ${passed} ／ 仕組みの言葉 ${invented} ／ 待ち ${sec(median(rows.map((c) => c.totalMs)))}秒`);
+    }
+  }
+  lines.push('');
+  lines.push('■ 返事の全部（[] は自動チェックの印）');
+  for (const q of qa.questions) {
+    lines.push('');
+    lines.push(`━━ ${q.id}（${KIND_LABEL[q.kind]}）━━`);
+    lines.push(`質問: ${q.text}`);
+    for (const c of checked.filter((r) => r.id === q.id)) {
+      const flags = c.flags.length ? ` [${c.flags.join(' / ')}]` : '';
+      lines.push(`  ${String(c.run).padStart(2)}. ${c.text || '（返事なし）'}  (${sec(c.totalMs)}秒)${flags}`);
+    }
+  }
+  return lines.join('\n');
+}
+
+async function mainQa(options, core) {
+  const qa = JSON.parse(fs.readFileSync(expandHome(options.qa), 'utf8'));
+  const tasks = [];
+  for (const question of qa.questions) {
+    for (let run = 0; run < options.runs; run++) {
+      tasks.push(() => runQaOnce(core, qa, question, run));
+    }
+  }
+  let done = 0;
+  const all = await runPool(tasks.map((task) => async () => {
+    const result = await task();
+    done += 1;
+    if (done % 20 === 0 || done === tasks.length) process.stdout.write(`${done}/${tasks.length} おわり\n`);
+    return result;
+  }), options.concurrency);
+  const checked = all.map((result) => ({ ...result, ...checkQa(result, qa.questions.find((q) => q.id === result.id)) }));
+  const report = buildQaReport({
+    qa, checked, runs: options.runs, promptVersion: core.promptVersion, persona: process.env.RAIM_PERSONA || '(既定)',
+  });
+  const stamp = new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 16).replace(/[-:T]/g, '');
+  const base = options.out ? options.out.replace(/\.(txt|json)$/, '') : `presentation-qa-report-${stamp}`;
+  fs.writeFileSync(`${base}.txt`, report);
+  fs.writeFileSync(`${base}.json`, JSON.stringify({ qa, results: checked }, null, 2));
+  console.log('');
+  console.log(report.split('■ 返事の全部')[0].trim());
+  console.log('');
+  console.log(`全部の返事: ${base}.txt`);
+}
+
+// ─────────────────────────────────────────────
 // 実行
 // ─────────────────────────────────────────────
 
@@ -407,6 +558,10 @@ async function main() {
   }
   applyEnvironment(options);
   const core = loadCore(options.core, { fake: options.fake });
+  if (options.qa) {
+    await mainQa(options, core);
+    return;
+  }
   const script = JSON.parse(fs.readFileSync(expandHome(options.script), 'utf8'));
 
   const tasks = [];
@@ -453,4 +608,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { similarity, countSentences, parseReply, buildWholeScriptBlock, PRESENTATION_RULES };
+module.exports = { similarity, countSentences, parseReply, buildWholeScriptBlock, PRESENTATION_RULES, buildQaRules, checkQa, PASS_PATTERN };

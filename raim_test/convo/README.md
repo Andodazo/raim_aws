@@ -133,3 +133,13 @@ node ~/convo/presentation_test.js --core ~/core --env ~/core-env.json --runs 10
 ```
 
 2つのやり方 × 10周 × 7セクションで、数分かかる。`presentation-report-<日時>.txt` に全部の返事が出る。
+
+### 質疑応答（--qa）
+
+発表のあとの質疑応答をライムに任せられるかを見る（2026-11-27）。`presentation-qa.json` の質問（先生役、30個）を1つずつ新しい会話で聞く。
+ライム自身のふるまい（迎合・依存など）はチームで書いた答えから答え、技術・お金・チームの質問はご主人様に振るはず。
+自動で見るのは、振ったかどうか、ほしい言葉、モデル名・金額などの仕組みの言葉、文の数。
+
+```
+node ~/convo/presentation_test.js --core ~/core-v6.17 --env ~/core-env.json --qa --runs 5
+```
