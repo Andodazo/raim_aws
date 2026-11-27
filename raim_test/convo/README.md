@@ -117,3 +117,19 @@ node ~/convo/run_convo.js --core before=~/core-old --core after=~/core --fewshot
 
 CloudShell のユーザーに、Bedrock（Titan と Mantle の API キーの Secret）と DynamoDB の会話例テーブル（読むだけ）の権限が要る。
 `AccessDenied` が出たら、どの操作で出たかを見て権限を足す。
+
+## プレゼンモードの台本テスト（presentation_test.js）
+
+最終発表の「プレゼンモード」を作る前に、台本を渡したときにどこまで崩さずに話せるかを測る（2026-11-27）。
+Core の本体とプロンプトは変えず、テスト用のプレゼンの指示を足して Mantle を呼ぶ。
+台本は `presentation-script.json`（テスト用の仮のもの。本番の台本ではない）。
+
+- A（section）: セクションごとに、その回のせりふか要点だけを渡す
+- B（whole）: 台本全体を最初に渡し、「次へ」の合図で進める
+- 自動で見るのは、決めた言葉が入ったか、せりふとの近さ、文の数、後のセクションを先に言ったか、待ち時間
+
+```
+node ~/convo/presentation_test.js --core ~/core --env ~/core-env.json --runs 10
+```
+
+2つのやり方 × 10周 × 7セクションで、数分かかる。`presentation-report-<日時>.txt` に全部の返事が出る。

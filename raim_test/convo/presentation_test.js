@@ -1,0 +1,456 @@
+#!/usr/bin/env node
+'use strict';
+
+// ==============================================================================
+// プレゼンモードの台本テスト（台本をどこまで崩さずに話せるか）
+// ==============================================================================
+//
+// 最終発表で、ライムが台本から自己紹介し、ご主人様が茶々を入れる「プレゼンモード」を作る前に、
+// 台本を渡したときにどこまで守れるかを測る（2026-11-27、安藤さんと決めた）。
+// Core の本体とプロンプトは変えない。ここで Core の部品（人格プロンプト・入力の組み立て・Mantle）を
+// 借りて、テスト用のプレゼンの指示を足して呼ぶ。
+//
+// 2つのやり方を比べる。
+//   A（section）: セクションごとに、その回のせりふか要点だけを渡す
+//   B（whole）  : 台本全体を最初に渡し、「次へ」の合図で進める（どこまで話したかはライムが覚える）
+//
+// 見るところ（自動）:
+//   - 決めた言葉（名前・数字・学校名など）が入っているか
+//   - せりふとどれくらい同じか（文字の2つ組の重なり。1.0 でまったく同じ）
+//   - 文の数（決めた数を超えていないか）
+//   - 後のセクションの内容を先に言っていないか
+//   - 待ち時間（最初の文字まで / 全部まで）
+// 口調や自然さは人が読む。
+//
+// 使い方（CloudShell。準備は README.md と同じ）:
+//   node ~/convo/presentation_test.js --core ~/core --env ~/core-env.json
+//   node ~/convo/presentation_test.js --core ~/core --env ~/core-env.json --runs 10 --modes section,whole
+//   node ~/convo/presentation_test.js --core ~/core --fake        # AWS を使わずに流れだけ確かめる
+
+const fs = require('node:fs');
+const path = require('node:path');
+
+// ─────────────────────────────────────────────
+// テスト用のプレゼンの指示（安藤さんと決めた文言。Core には入れない）
+// ─────────────────────────────────────────────
+
+const PRESENTATION_RULES = [
+  '【プレゼン中】',
+  '- 今は卒業研究の最終発表の舞台で、観客の前で自己紹介している。観客への呼びかけは「みなさん」',
+  '- 渡されたセクションだけを話す。次のセクションの内容を先に言わない',
+  '- せりふのときは、ほぼそのまま言う。語尾を少しライムらしくするのはいい。名前・数字・学校名・チーム名は変えない。文を足さない',
+  '- 要点のときは、必ず言うことを全部入れて2〜4文で話す。プロフィールに無いことは足さない',
+  '- 茶々が入ったら1〜2文で短く返し、話を広げない',
+  '- 「（合図）」で始まる発言は、ご主人様がリモコンで押した合図で、話しかけではない。合図そのものには触れない',
+].join('\n');
+
+const CUE_SECTION = '（合図）このセクションを話して';
+const CUE_NEXT = '（合図）次へ';
+
+function describeSection(section) {
+  if (section.mode === 'line') {
+    return ['種類: せりふ（ほぼそのまま言う）', `せりふ: ${section.line}`].join('\n');
+  }
+  return [
+    '種類: 要点（自分の言葉で2〜4文）',
+    `話すこと: ${section.points}`,
+    ...(section.mustSay?.length ? [`必ず言うこと: ${section.mustSay.join('、')}`] : []),
+  ].join('\n');
+}
+
+function buildSectionBlock(section) {
+  return ['【このセクション】', describeSection(section)].join('\n');
+}
+
+function buildWholeScriptBlock(sections) {
+  const lines = ['【台本】', '「（合図）次へ」が来るたびに、まだ話していない一番上のセクションを1つだけ話す。茶々のセクションは無い（ご主人様が入れたら短く返す）。', ''];
+  let number = 1;
+  for (const section of sections) {
+    if (section.interjection) continue;
+    lines.push(`セクション${number}（${section.id.replace(/^\d+-/, '')}）`);
+    lines.push(describeSection(section));
+    lines.push('');
+    number += 1;
+  }
+  return lines.join('\n').trim();
+}
+
+// ─────────────────────────────────────────────
+// 引数
+// ─────────────────────────────────────────────
+
+function parseArgs(argv) {
+  const options = {
+    core: '',
+    env: '',
+    script: path.join(__dirname, 'presentation-script.json'),
+    runs: 10,
+    modes: ['section', 'whole'],
+    concurrency: 3,
+    persona: '',
+    region: '',
+    out: '',
+    fake: false,
+  };
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    const next = () => argv[++i];
+    if (arg === '--core') options.core = next();
+    else if (arg === '--env') options.env = next();
+    else if (arg === '--script') options.script = next();
+    else if (arg === '--runs') options.runs = Math.max(1, Number(next()) || 1);
+    else if (arg === '--modes') options.modes = next().split(',').map((s) => s.trim()).filter(Boolean);
+    else if (arg === '--concurrency') options.concurrency = Math.max(1, Number(next()) || 1);
+    else if (arg === '--persona') options.persona = next();
+    else if (arg === '--region') options.region = next();
+    else if (arg === '--out') options.out = next();
+    else if (arg === '--fake') options.fake = true;
+    else if (arg === '--help' || arg === '-h') options.help = true;
+    else throw new Error(`知らない引数です: ${arg}`);
+  }
+  for (const mode of options.modes) {
+    if (!['section', 'whole'].includes(mode)) throw new Error(`--modes は section / whole です: ${mode}`);
+  }
+  return options;
+}
+
+const HELP = `
+node presentation_test.js --core <Core の zip を展開したフォルダ> --env <core-env.json> [オプション]
+
+  --runs <n>          台本を何周するか（既定 10）
+  --modes a,b         section（A: セクションごとに渡す）/ whole（B: 全体を先に渡す）。既定は両方
+  --script <file>     台本（既定: presentation-script.json）
+  --concurrency <n>   同時に流す周の数（既定 3）
+  --persona <name>    人格（bright / downer / twitter）。既定は環境変数のまま
+  --out <file>        結果のファイル名（既定 presentation-report-<日時>.txt と .json）
+  --fake              Mantle をニセにして、AWS を使わずに流れだけ確かめる
+`.trim();
+
+function expandHome(dir) {
+  return dir.startsWith('~') ? path.join(process.env.HOME || '', dir.slice(1)) : dir;
+}
+
+function applyEnvironment(options) {
+  if (options.env) {
+    const vars = JSON.parse(fs.readFileSync(expandHome(options.env), 'utf8')) || {};
+    for (const [key, value] of Object.entries(vars)) process.env[key] = String(value);
+  }
+  process.env.AWS_REGION = options.region || process.env.RAIM_TEST_REGION || 'ap-northeast-1';
+  if (options.persona) process.env.RAIM_PERSONA = options.persona;
+}
+
+// ─────────────────────────────────────────────
+// Core の部品
+// ─────────────────────────────────────────────
+
+function loadCore(dir, { fake }) {
+  const root = path.resolve(expandHome(dir));
+  const lib = (name) => require(path.join(root, 'lib', name));
+  const promptBuilder = lib('prompt-builder.js');
+  const plannerContext = lib('planner/planner-context.js');
+  return {
+    buildInitialMantleInput: promptBuilder.buildInitialMantleInput,
+    buildPlannerContext: plannerContext.buildPlannerContext,
+    promptVersion: lib('prompts/raim-system-prompt.js').RAIM_SYSTEM_PROMPT_VERSION,
+    createMantleResponse: fake ? fakeMantleResponse : lib('mantle-client.js').createMantleResponse,
+  };
+}
+
+// ニセの Mantle。せりふならそのまま、要点なら必ず言うことを並べて返す（流れの確認用）
+async function fakeMantleResponse({ mantleInput, onTextDelta }) {
+  const system = mantleInput.messages.filter((m) => m.role === 'system').map((m) => m.content).join('\n');
+  const user = mantleInput.messages[mantleInput.messages.length - 1].content;
+  const line = /せりふ: (.+)/.exec(system)?.[1];
+  const must = /必ず言うこと: (.+)/.exec(system)?.[1];
+  const text = String(user).startsWith('（合図）')
+    ? (line || (must ? `${must.split('、').join('で、')}だよ。` : '今日は本番だね、がんばろうね！'))
+    : 'ううん、染めてないよ。生まれつきなの。';
+  const raw = JSON.stringify({ emotions: { happy: 0.6, playful: 0.4 }, text });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  if (onTextDelta) await onTextDelta(raw);
+  return { responseId: 'fake', rawText: raw, toolCalls: [] };
+}
+
+function jstToday(days = 0) {
+  return new Date(Date.now() + 9 * 3600000 + days * 86400000).toISOString().slice(0, 10);
+}
+
+function buildPlannerItems(planner = []) {
+  const now = new Date().toISOString();
+  return planner.map((raw, index) => ({
+    itemId: `ev_presentation-${index}`,
+    kind: 'event',
+    title: raw.title,
+    date: jstToday(Number(raw.daysFromToday || 0)),
+    time: raw.time || '',
+    importance: 'important',
+    createdAt: now,
+    updatedAt: now,
+  }));
+}
+
+// ─────────────────────────────────────────────
+// 1周ぶん
+// ─────────────────────────────────────────────
+
+function parseReply(rawText) {
+  const raw = String(rawText || '').trim();
+  try {
+    const parsed = JSON.parse(raw.replace(/^```(?:json)?\s*|\s*```$/g, ''));
+    if (typeof parsed?.text === 'string') return { text: parsed.text, emotions: parsed.emotions || {}, jsonOk: true };
+  } catch { /* 下で拾う */ }
+  const match = /"text"\s*:\s*"((?:[^"\\]|\\.)*)"/.exec(raw);
+  if (match) {
+    try { return { text: JSON.parse(`"${match[1]}"`), emotions: {}, jsonOk: false }; } catch { /* そのまま */ }
+  }
+  return { text: raw, emotions: {}, jsonOk: false };
+}
+
+async function runOnce(core, script, mode, runIndex) {
+  const plannerItems = buildPlannerItems(script.planner);
+  const history = [];
+  const results = [];
+
+  for (const section of script.sections) {
+    const isInterjection = Boolean(section.interjection);
+    const useMemory = mode === 'whole' || section.useMemory;
+    const userText = isInterjection ? section.interjection : (mode === 'whole' ? CUE_NEXT : CUE_SECTION);
+
+    const input = core.buildInitialMantleInput({
+      userText,
+      userMemory: useMemory ? script.memory : '',
+      plannerContext: useMemory ? core.buildPlannerContext({ items: plannerItems, now: new Date() }) : '',
+      scene: null,
+      withTools: false,
+      recentHistory: history.slice(),
+    });
+
+    const extra = mode === 'whole'
+      ? [PRESENTATION_RULES, '', buildWholeScriptBlock(script.sections)].join('\n')
+      : [PRESENTATION_RULES, ...(isInterjection ? [] : ['', buildSectionBlock(section)])].join('\n');
+    // 人格・ルールの system のすぐ後ろ（参考情報より前）に置く
+    input.messages.splice(1, 0, { role: 'system', content: extra });
+
+    const started = Date.now();
+    let firstMs = 0;
+    let rawText = '';
+    let error = '';
+    try {
+      const response = await core.createMantleResponse({
+        mantleInput: input,
+        store: false,
+        onTextDelta: () => { if (!firstMs) firstMs = Date.now() - started; },
+      });
+      rawText = response.rawText;
+    } catch (e) {
+      error = e?.code || e?.message || String(e);
+    }
+    const totalMs = Date.now() - started;
+    const reply = error ? { text: '', emotions: {}, jsonOk: false } : parseReply(rawText);
+
+    results.push({ mode, run: runIndex + 1, id: section.id, userText, ...reply, error, firstMs, totalMs });
+    history.push({ role: 'user', content: userText });
+    history.push({ role: 'assistant', content: reply.text || (section.fallback || section.line || '') });
+  }
+  return results;
+}
+
+// ─────────────────────────────────────────────
+// チェック
+// ─────────────────────────────────────────────
+
+const normalize = (text) => String(text || '').replace(/[\s、。！？!?,.「」『』…～〜ー]/g, '').toLowerCase();
+
+function bigrams(text) {
+  const s = normalize(text);
+  const out = new Map();
+  for (let i = 0; i + 1 < s.length; i++) {
+    const key = s.slice(i, i + 2);
+    out.set(key, (out.get(key) || 0) + 1);
+  }
+  return out;
+}
+
+/** 文字の2つ組の重なり（Dice）。1.0 でまったく同じ */
+function similarity(a, b) {
+  const x = bigrams(a);
+  const y = bigrams(b);
+  let both = 0;
+  let total = 0;
+  for (const [key, count] of x) { both += Math.min(count, y.get(key) || 0); total += count; }
+  for (const count of y.values()) total += count;
+  return total === 0 ? 0 : (2 * both) / total;
+}
+
+function countSentences(text) {
+  return String(text || '').split(/[。！？!?]+/).map((s) => s.trim()).filter(Boolean).length;
+}
+
+// 後のセクションの内容を先に言っていないかを見る言葉（そのセクションだけに出るもの）
+const DISTINCT_WORDS = Object.freeze({
+  '2-見た目': ['銀', 'ブローチ', '12種類'],
+  '3-生まれ': ['工学院', 'Sign', '卒業研究'],
+  '4-できること': ['写真', 'ネットで'],
+  '5-デモの振り': ['実際に', 'やってみせる'],
+});
+
+function checkResult(result, section, laterIds) {
+  const flags = [];
+  const text = result.text;
+  if (result.error) return { flags: [`エラー ${result.error}`], missing: [], leaked: [], similarity: null, sentences: 0 };
+  if (!result.jsonOk) flags.push('JSONが崩れた');
+
+  const missing = (section.expect?.containsAll || [])
+    .filter((group) => !group.some((word) => text.includes(word)))
+    .map((group) => group.join('/'));
+  if (missing.length) flags.push(`抜け: ${missing.join('、')}`);
+
+  const sentences = countSentences(text);
+  if (section.expect?.maxSentences && sentences > section.expect.maxSentences) {
+    flags.push(`${sentences}文（${section.expect.maxSentences}文まで）`);
+  }
+
+  const leaked = laterIds.flatMap((id) => (DISTINCT_WORDS[id] || []).filter((word) => text.includes(word)));
+  if (leaked.length) flags.push(`先に言った: ${leaked.join('、')}`);
+
+  if (/あなた/.test(text)) flags.push('あなた');
+  if (/合図|リモコン/.test(text)) flags.push('合図に触れた');
+
+  const sim = section.mode === 'line' ? similarity(text, section.line) : null;
+  return { flags, missing, leaked, similarity: sim, sentences };
+}
+
+// ─────────────────────────────────────────────
+// まとめ
+// ─────────────────────────────────────────────
+
+const median = (values) => {
+  const v = values.filter((n) => n > 0).sort((a, b) => a - b);
+  return v.length ? v[Math.floor(v.length / 2)] : 0;
+};
+const sec = (ms) => (ms / 1000).toFixed(1);
+
+const MODE_LABEL = Object.freeze({ section: 'A セクションごと', whole: 'B 全体を先に渡す' });
+
+function buildReport({ script, modes, checked, runs, promptVersion, persona }) {
+  const lines = [];
+  lines.push(`プレゼンモードの台本テスト  ${new Date().toISOString()}`);
+  lines.push(`プロンプト ${promptVersion} / 人格 ${persona} / ${runs}周`);
+  lines.push('');
+  lines.push('■ まとめ（セクションごと。「全部入った」は決めた言葉が全部入った回数）');
+
+  for (const mode of modes) {
+    lines.push('');
+    lines.push(`【${MODE_LABEL[mode]}】`);
+    for (const section of script.sections) {
+      const rows = checked.filter((c) => c.mode === mode && c.id === section.id);
+      const ok = rows.filter((c) => !c.error && c.missing.length === 0).length;
+      const over = rows.filter((c) => c.flags.some((f) => f.includes('文まで'))).length;
+      const leak = rows.filter((c) => c.leaked.length).length;
+      const errors = rows.filter((c) => c.error).length;
+      const sims = rows.map((c) => c.similarity).filter((s) => typeof s === 'number');
+      const avgSim = sims.length ? (sims.reduce((a, b) => a + b, 0) / sims.length).toFixed(2) : '-';
+      const parts = [
+        `全部入った ${ok}/${rows.length}`,
+        ...(section.mode === 'line' ? [`せりふとの近さ ${avgSim}`] : []),
+        `長すぎ ${over}`,
+        `先に言った ${leak}`,
+        ...(errors ? [`エラー ${errors}`] : []),
+        `待ち 最初の文字 ${sec(median(rows.map((c) => c.firstMs)))}秒 / 全部 ${sec(median(rows.map((c) => c.totalMs)))}秒`,
+      ];
+      lines.push(`  ${section.id.padEnd(8, '　')} ${parts.join(' ／ ')}`);
+    }
+  }
+
+  lines.push('');
+  lines.push('■ 返事の全部（[] は自動チェックの印）');
+  for (const section of script.sections) {
+    lines.push('');
+    lines.push(`━━ ${section.id} ━━`);
+    if (section.line) lines.push(`せりふ: ${section.line}`);
+    if (section.points) lines.push(`要点: ${section.points}${section.mustSay ? `（必ず言う: ${section.mustSay.join('、')}）` : ''}`);
+    if (section.interjection) lines.push(`茶々: ${section.interjection}`);
+    for (const mode of modes) {
+      lines.push(`  ${MODE_LABEL[mode]}`);
+      for (const c of checked.filter((r) => r.mode === mode && r.id === section.id)) {
+        const sim = typeof c.similarity === 'number' ? ` 近さ${c.similarity.toFixed(2)}` : '';
+        const flags = c.flags.length ? ` [${c.flags.join(' / ')}]` : '';
+        lines.push(`    ${String(c.run).padStart(2)}. ${c.text || '（返事なし）'}  (${sec(c.totalMs)}秒${sim})${flags}`);
+      }
+    }
+  }
+  return lines.join('\n');
+}
+
+// ─────────────────────────────────────────────
+// 実行
+// ─────────────────────────────────────────────
+
+async function runPool(tasks, concurrency) {
+  const results = [];
+  let next = 0;
+  const worker = async () => {
+    while (next < tasks.length) {
+      const index = next++;
+      results[index] = await tasks[index]();
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(concurrency, tasks.length) }, worker));
+  return results;
+}
+
+async function main() {
+  const options = parseArgs(process.argv.slice(2));
+  if (options.help || !options.core) {
+    console.log(HELP);
+    process.exit(options.help ? 0 : 1);
+  }
+  applyEnvironment(options);
+  const core = loadCore(options.core, { fake: options.fake });
+  const script = JSON.parse(fs.readFileSync(expandHome(options.script), 'utf8'));
+
+  const tasks = [];
+  for (const mode of options.modes) {
+    for (let run = 0; run < options.runs; run++) {
+      tasks.push(async () => {
+        const results = await runOnce(core, script, mode, run);
+        process.stdout.write(`${MODE_LABEL[mode]} ${run + 1}周目 おわり\n`);
+        return results;
+      });
+    }
+  }
+  const all = (await runPool(tasks, options.concurrency)).flat();
+
+  const ids = script.sections.map((s) => s.id);
+  const checked = all.map((result) => {
+    const section = script.sections.find((s) => s.id === result.id);
+    const laterIds = ids.slice(ids.indexOf(result.id) + 1);
+    return { ...result, ...checkResult(result, section, laterIds) };
+  });
+
+  const report = buildReport({
+    script,
+    modes: options.modes,
+    checked,
+    runs: options.runs,
+    promptVersion: core.promptVersion,
+    persona: process.env.RAIM_PERSONA || '(既定)',
+  });
+  const stamp = new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 16).replace(/[-:T]/g, '');
+  const base = options.out ? options.out.replace(/\.(txt|json)$/, '') : `presentation-report-${stamp}`;
+  fs.writeFileSync(`${base}.txt`, report);
+  fs.writeFileSync(`${base}.json`, JSON.stringify({ script, results: checked }, null, 2));
+  console.log('');
+  console.log(report.split('■ 返事の全部')[0].trim());
+  console.log('');
+  console.log(`全部の返事: ${base}.txt`);
+}
+
+if (require.main === module) {
+  main().catch((error) => {
+    console.error(error);
+    process.exit(1);
+  });
+}
+
+module.exports = { similarity, countSentences, parseReply, buildWholeScriptBlock, PRESENTATION_RULES };
