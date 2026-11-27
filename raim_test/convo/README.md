@@ -143,3 +143,12 @@ node ~/convo/presentation_test.js --core ~/core --env ~/core-env.json --runs 10
 ```
 node ~/convo/presentation_test.js --core ~/core-v6.17 --env ~/core-env.json --qa --runs 5
 ```
+
+### プレゼンのデモ（--tools）
+
+最終発表の機能デモで、ライムの振りのあとにご主人様が聞く質問を、いつもの会話の流れで流す（2026-11-27）。
+`--tools` を付けると、天気・検索・手帳のツールを本物のまま使う（手帳はメモリの中だけ）。台本の `expect.tool` のツールを使わなかったら印が付く。
+
+```
+node ~/convo/run_convo.js --core ~/core-v6.17 --env ~/core-env.json --tools --scenarios ~/convo/scenarios-demo.json --runs 10
+```
