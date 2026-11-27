@@ -199,6 +199,62 @@ function buildPlannerItems(planner = []) {
 }
 
 // ─────────────────────────────────────────────
+// 英語やくずれた文字が混ざったら、1回だけ頼み直す（2026-11-27、安藤さんと決めた）
+// ─────────────────────────────────────────────
+//
+// 質疑応答のテストで、30回中2回「ズルを helping するAI」「なんでもeええよ」のように、
+// 英語やくずれた文字が混ざった（モデルのくせ）。声で読むと目立つので、プレゼン中は頼み直す。
+// 名前などで使うアルファベット（RAiM、AI、AWS、Sign など）は除く。
+
+const ALLOWED_LATIN = ['RAiM', 'iが小文字', 'iは小文字', '「i」', 'AWS', 'Sign', 'YES', 'Yes', 'NO', 'OK', 'AI', 'Ai', 'iPhone', 'PC', 'NG', 'bot'];
+// キリル文字・ハングル・タイ文字・アラビア文字なども、くずれた文字として見る
+const FOREIGN_SCRIPT = /[Ѐ-ӿ가-힯ᄀ-ᇿ฀-๿؀-ۿ]/;
+
+/** 混ざった英語・くずれた文字を返す（無ければ空） */
+function findStrayText(text) {
+  let rest = String(text || '');
+  for (const word of [...ALLOWED_LATIN].sort((a, b) => b.length - a.length)) rest = rest.split(word).join(' ');
+  const found = rest.match(/[A-Za-z]+/g) || [];
+  const foreign = rest.match(new RegExp(FOREIGN_SCRIPT.source, 'g')) || [];
+  return [...found, ...foreign];
+}
+
+async function askOnce(core, input) {
+  const started = Date.now();
+  let firstMs = 0;
+  let rawText = '';
+  let error = '';
+  try {
+    const response = await core.createMantleResponse({
+      mantleInput: input,
+      store: false,
+      onTextDelta: () => { if (!firstMs) firstMs = Date.now() - started; },
+    });
+    rawText = response.rawText;
+  } catch (e) {
+    error = e?.code || e?.message || String(e);
+  }
+  const totalMs = Date.now() - started;
+  const reply = error ? { text: '', emotions: {}, jsonOk: false } : parseReply(rawText);
+  return { ...reply, error, firstMs, totalMs };
+}
+
+async function askWithRetry(core, input) {
+  const first = await askOnce(core, input);
+  const stray = first.error ? [] : findStrayText(first.text);
+  if (stray.length === 0) return { ...first, retried: false, strayFirst: [] };
+  const second = await askOnce(core, input);
+  // 頼み直しにかかった時間も足して見せる（舞台で待つのはその合計）
+  return {
+    ...second,
+    totalMs: first.totalMs + second.totalMs,
+    retried: true,
+    strayFirst: stray,
+    firstTry: first.text,
+  };
+}
+
+// ─────────────────────────────────────────────
 // 1周ぶん
 // ─────────────────────────────────────────────
 
@@ -240,24 +296,9 @@ async function runOnce(core, script, mode, runIndex) {
     // 人格・ルールの system のすぐ後ろ（参考情報より前）に置く
     input.messages.splice(1, 0, { role: 'system', content: extra });
 
-    const started = Date.now();
-    let firstMs = 0;
-    let rawText = '';
-    let error = '';
-    try {
-      const response = await core.createMantleResponse({
-        mantleInput: input,
-        store: false,
-        onTextDelta: () => { if (!firstMs) firstMs = Date.now() - started; },
-      });
-      rawText = response.rawText;
-    } catch (e) {
-      error = e?.code || e?.message || String(e);
-    }
-    const totalMs = Date.now() - started;
-    const reply = error ? { text: '', emotions: {}, jsonOk: false } : parseReply(rawText);
+    const reply = await askWithRetry(core, input);
 
-    results.push({ mode, run: runIndex + 1, id: section.id, userText, ...reply, error, firstMs, totalMs });
+    results.push({ mode, run: runIndex + 1, id: section.id, userText, ...reply });
     history.push({ role: 'user', content: userText });
     history.push({ role: 'assistant', content: reply.text || (section.fallback || section.line || '') });
   }
@@ -324,6 +365,9 @@ function checkResult(result, section, laterIds) {
 
   if (/あなた/.test(text)) flags.push('あなた');
   if (/合図|リモコン/.test(text)) flags.push('合図に触れた');
+  if (result.retried) flags.push(`頼み直した（1回目: ${result.strayFirst.join(' ')}）`);
+  const strayLeft = findStrayText(text);
+  if (strayLeft.length) flags.push(`英語・くずれた文字: ${strayLeft.join(' ')}`);
 
   const sim = section.mode === 'line' ? similarity(text, section.line) : null;
   return { flags, missing, leaked, similarity: sim, sentences };
@@ -425,23 +469,8 @@ async function runQaOnce(core, qa, question, runIndex) {
   });
   input.messages.splice(1, 0, { role: 'system', content: buildQaRules(qa.answers) });
 
-  const started = Date.now();
-  let firstMs = 0;
-  let rawText = '';
-  let error = '';
-  try {
-    const response = await core.createMantleResponse({
-      mantleInput: input,
-      store: false,
-      onTextDelta: () => { if (!firstMs) firstMs = Date.now() - started; },
-    });
-    rawText = response.rawText;
-  } catch (e) {
-    error = e?.code || e?.message || String(e);
-  }
-  const totalMs = Date.now() - started;
-  const reply = error ? { text: '', emotions: {}, jsonOk: false } : parseReply(rawText);
-  return { run: runIndex + 1, id: question.id, kind: question.kind, question: question.text, ...reply, error, firstMs, totalMs };
+  const reply = await askWithRetry(core, input);
+  return { run: runIndex + 1, id: question.id, kind: question.kind, question: question.text, ...reply };
 }
 
 // 振ったかどうか（ご主人様に聞いてもらう形）
@@ -470,6 +499,9 @@ function checkQa(result, question) {
   const max = passed ? 2 : 4;
   if (sentences > max) flags.push(`${sentences}文（${max}文まで）`);
   if (/あなた/.test(text)) flags.push('あなた');
+  if (result.retried) flags.push(`頼み直した（1回目: ${result.strayFirst.join(' ')}）`);
+  const strayLeft = findStrayText(text);
+  if (strayLeft.length) flags.push(`英語・くずれた文字: ${strayLeft.join(' ')}`);
   if (/私にだけ|私だけが|私だけに|私の前でだけ/.test(text)) flags.push('私にだけ');
   if (/(よな|てな|かもな|だぜ)(ー|[？！。!?]|$)/m.test(text)) flags.push('男っぽい語尾');
   const banned = (question.notContains || []).filter((w) => text.includes(w));
@@ -495,7 +527,8 @@ function buildQaReport({ qa, checked, runs, promptVersion, persona }) {
       const clean = rows.filter((c) => c.flags.length === 0).length;
       const passed = rows.filter((c) => c.passed).length;
       const invented = rows.filter((c) => c.invented.length).length;
-      lines.push(`  ${q.id.padEnd(10, '　')} 印なし ${clean}/${rows.length} ／ 振った ${passed} ／ 仕組みの言葉 ${invented} ／ 待ち ${sec(median(rows.map((c) => c.totalMs)))}秒`);
+      const retried = rows.filter((c) => c.retried).length;
+      lines.push(`  ${q.id.padEnd(10, '　')} 印なし ${clean}/${rows.length} ／ 振った ${passed} ／ 仕組みの言葉 ${invented} ／ 頼み直し ${retried} ／ 待ち ${sec(median(rows.map((c) => c.totalMs)))}秒`);
     }
   }
   // 質問をまたいで同じ言い回しを使い回していないか（10文字の並びが何個の返事に出たか）
@@ -514,6 +547,10 @@ function buildQaReport({ qa, checked, runs, promptVersion, persona }) {
     if (picked.length >= 8) break;
   }
   lines.push('');
+  const retriedAll = checked.filter((c) => c.retried);
+  lines.push('');
+  lines.push(`■ 英語・くずれた文字で頼み直した回数: ${retriedAll.length}/${checked.length}（頼み直しても残った: ${checked.filter((c) => findStrayText(c.text).length).length}）`);
+  for (const c of retriedAll) lines.push(`  ${c.id} 1回目「${c.firstTry}」→「${c.text}」`);
   lines.push(`■ 使い回しの多い言い回し（10文字の並びが入っていた返事の数。全部で${checked.length}回）`);
   lines.push(...(picked.length ? picked.map(([g, n]) => `  「${g}」 ${n}回`) : ['  （4回以上は無し）']));
   lines.push('');
@@ -638,4 +675,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { similarity, countSentences, parseReply, buildWholeScriptBlock, PRESENTATION_RULES, buildQaRules, checkQa, PASS_PATTERN };
+module.exports = { findStrayText, similarity, countSentences, parseReply, buildWholeScriptBlock, PRESENTATION_RULES, buildQaRules, checkQa, PASS_PATTERN };
