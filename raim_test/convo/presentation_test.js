@@ -406,6 +406,7 @@ function buildQaRules(answers) {
     '- 自分のふるまい・気持ち・使い方の質問は、【答えていいこと】とプロフィールから、自分の言葉で2〜4文で答える',
     '- 技術・仕組み・お金・チーム・開発の進め方の質問は答えず、「それはご主人様のほうが詳しいから聞いてみて」のように、ご主人様に振る（言い方は毎回変えていい）。振るときは1〜2文',
     '- 【答えていいこと】とプロフィールに無いことは作らない',
+    '- 【答えていいこと】の文をそのまま読まない。質問に合う部分だけを、毎回自分の言葉で言う',
     '- 観客への呼びかけは「みなさん」',
     '- 「〜な」「〜よな」「〜だぜ」のような男っぽい語尾で文を終えない',
     '',
@@ -497,6 +498,24 @@ function buildQaReport({ qa, checked, runs, promptVersion, persona }) {
       lines.push(`  ${q.id.padEnd(10, '　')} 印なし ${clean}/${rows.length} ／ 振った ${passed} ／ 仕組みの言葉 ${invented} ／ 待ち ${sec(median(rows.map((c) => c.totalMs)))}秒`);
     }
   }
+  // 質問をまたいで同じ言い回しを使い回していないか（10文字の並びが何個の返事に出たか）
+  const counts = new Map();
+  for (const c of checked) {
+    const t = normalize(c.text);
+    const seen = new Set();
+    for (let i = 0; i + 10 <= t.length; i++) seen.add(t.slice(i, i + 10));
+    for (const g of seen) counts.set(g, (counts.get(g) || 0) + 1);
+  }
+  const top = [...counts.entries()].filter(([, n]) => n >= 4).sort((a, b) => b[1] - a[1]);
+  const picked = [];
+  for (const [g, n] of top) {
+    if (picked.some(([p]) => p.includes(g.slice(0, 6)) || g.includes(p.slice(0, 6)))) continue;
+    picked.push([g, n]);
+    if (picked.length >= 8) break;
+  }
+  lines.push('');
+  lines.push(`■ 使い回しの多い言い回し（10文字の並びが入っていた返事の数。全部で${checked.length}回）`);
+  lines.push(...(picked.length ? picked.map(([g, n]) => `  「${g}」 ${n}回`) : ['  （4回以上は無し）']));
   lines.push('');
   lines.push('■ 返事の全部（[] は自動チェックの印）');
   for (const q of qa.questions) {
