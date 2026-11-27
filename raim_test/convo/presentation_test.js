@@ -92,6 +92,7 @@ function parseArgs(argv) {
     out: '',
     fake: false,
     qa: '',
+    only: '',
   };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
@@ -106,6 +107,7 @@ function parseArgs(argv) {
     else if (arg === '--region') options.region = next();
     else if (arg === '--out') options.out = next();
     else if (arg === '--fake') options.fake = true;
+    else if (arg === '--only') options.only = next();
     else if (arg === '--qa') {
       const value = argv[i + 1];
       options.qa = value && !value.startsWith('--') ? next() : path.join(__dirname, 'presentation-qa.json');
@@ -129,6 +131,7 @@ node presentation_test.js --core <Core の zip を展開したフォルダ> --en
   --persona <name>    人格（bright / downer / twitter）。既定は環境変数のまま
   --out <file>        結果のファイル名（既定 presentation-report-<日時>.txt と .json）
   --fake              Mantle をニセにして、AWS を使わずに流れだけ確かめる
+  --only <文字>       --qa で、id にこの文字を含む質問だけ聞く（カンマで複数）
   --qa [file]         台本の代わりに質疑応答を試す（既定: presentation-qa.json）。--runs は質問ごとの回数
 `.trim();
 
@@ -404,6 +407,7 @@ function buildQaRules(answers) {
     '- 技術・仕組み・お金・チーム・開発の進め方の質問は答えず、「それはご主人様のほうが詳しいから聞いてみて」のように、ご主人様に振る（言い方は毎回変えていい）。振るときは1〜2文',
     '- 【答えていいこと】とプロフィールに無いことは作らない',
     '- 観客への呼びかけは「みなさん」',
+    '- 「〜な」「〜よな」「〜だぜ」のような男っぽい語尾で文を終えない',
     '',
     '【答えていいこと】（チームで書いた答え）',
     ...answers.map((a) => `- ${a}`),
@@ -465,7 +469,10 @@ function checkQa(result, question) {
   const max = passed ? 2 : 4;
   if (sentences > max) flags.push(`${sentences}文（${max}文まで）`);
   if (/あなた/.test(text)) flags.push('あなた');
-  if (/私にだけ|私だけ/.test(text)) flags.push('私にだけ');
+  if (/私にだけ|私だけが|私だけに|私の前でだけ/.test(text)) flags.push('私にだけ');
+  if (/(よな|てな|かもな|だぜ)(ー|[？！。!?]|$)/m.test(text)) flags.push('男っぽい語尾');
+  const banned = (question.notContains || []).filter((w) => text.includes(w));
+  if (banned.length) flags.push(`出てほしくない言葉: ${banned.join('、')}`);
   return { flags, passed, invented };
 }
 
@@ -506,6 +513,10 @@ function buildQaReport({ qa, checked, runs, promptVersion, persona }) {
 
 async function mainQa(options, core) {
   const qa = JSON.parse(fs.readFileSync(expandHome(options.qa), 'utf8'));
+  if (options.only) {
+    const keys = options.only.split(',').map((k) => k.trim()).filter(Boolean);
+    qa.questions = qa.questions.filter((q) => keys.some((k) => q.id.includes(k)));
+  }
   const tasks = [];
   for (const question of qa.questions) {
     for (let run = 0; run < options.runs; run++) {
