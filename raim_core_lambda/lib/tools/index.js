@@ -36,7 +36,7 @@
 // ==============================================================================
 
 const { searchWeb } = require('./web-search');
-const { getWeather, isCurrentLocation } = require('./get-weather');
+const { getWeather, isCurrentLocation, dayOffsetOf } = require('./get-weather');
 const {
   STATION_ALARM_FEATURE,
   STATION_ALARM_TOOL_DEFINITIONS,
@@ -79,7 +79,7 @@ const TOOL_DEFINITIONS = [
   {
     type: 'function',
     name: 'get_weather',
-    description: '都市の現在の天気情報を取得します。Web検索より構造化された天気データを返します。ユーザーが地名を言ったら、必ずその地名を英語（ローマ字）で city に入れてください（例: 八王子→Hachioji、東京→Tokyo）。地名を言っていないときだけ、city に "現在地" と入れてください。アプリが分かれば今いるあたりの天気を返します。都市を勝手に決めないでください。',
+    description: '都市の天気情報を取得します（今の天気、または今日・明日・あさっての予報）。Web検索より構造化された天気データを返します。今日・明日・あさってのことを聞かれたら day に today / tomorrow / day_after を入れてください。今の天気なら day は入れません。しあさって以降は分からないので web_search を使ってください。ユーザーが地名を言ったら、必ずその地名を英語（ローマ字）で city に入れてください（例: 八王子→Hachioji、東京→Tokyo）。地名を言っていないときだけ、city に "現在地" と入れてください。アプリが分かれば今いるあたりの天気を返します。都市を勝手に決めないでください。',
     parameters: {
       type: 'object',
       properties: {
@@ -90,6 +90,11 @@ const TOOL_DEFINITIONS = [
         country_code: {
           type: 'string',
           description: 'ISO 3166 国コード（例：JP）。省略可、日本の都市は不要',
+        },
+        day: {
+          type: 'string',
+          enum: ['today', 'tomorrow', 'day_after'],
+          description: 'いつの天気か。today=今日、tomorrow=明日、day_after=あさって。今の天気なら入れない',
         },
       },
       // 必須にしておく。任意にしたら、地名を言われていても省略されることがあった
@@ -207,6 +212,7 @@ const TOOL_FUNCTIONS = {
   get_weather: async (args, secrets = {}, context = {}) => {
     return getWeather(args.city, args.country_code, secrets.openWeatherMapApiKey, {
       location: context.location,
+      day: args.day,
     });
   },
 
@@ -360,9 +366,13 @@ const TOOL_DESCRIPTIONS = {
     const query = normalizeSearchQuery(args.query);
     return query ? `「${query}」を検索しています` : 'ネットで調べています';
   },
-  get_weather: (args) => (isCurrentLocation(args.city)
-    ? '今いるあたりの天気を調べています'
-    : `${args.city}の天気を調べています`),
+  get_weather: (args) => {
+    const offset = dayOffsetOf(args.day);
+    const when = offset === null ? '' : ['今日の', '明日の', 'あさっての'][offset];
+    return isCurrentLocation(args.city)
+      ? `今いるあたりの${when}天気を調べています`
+      : `${args.city}の${when}天気を調べています`;
+  },
   start_station_alarm: () => '駅アラームを準備しています',
   stop_station_alarm: () => '駅アラームを止めています',
   add_schedule: () => '予定を手帳に入れています',

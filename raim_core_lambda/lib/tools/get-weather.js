@@ -14,7 +14,11 @@
 
 'use strict';
 
+const { todayJst, addDays } = require('../planner/planner-dates');
+
 const OWM_API_URL = 'https://api.openweathermap.org/data/2.5/weather';
+// 今日・明日・あさっての予報（3時間ごと・5日分。朝のまとめと同じ API。無料の範囲）
+const OWM_FORECAST_URL = 'https://api.openweathermap.org/data/2.5/forecast';
 
 // 外部 API の応答を待つ上限
 const TOOL_TIMEOUT_MS = Number(process.env.TOOL_TIMEOUT_MS || 8000);
@@ -135,6 +139,89 @@ function isCurrentLocation(city) {
 }
 
 /**
+ * いつの天気か（day）を、今日から何日後かにする。今の天気なら null。
+ *
+ * 以前は今の天気しか返せず、「明日の八王子の天気は？」ではライムが web_search に切り替え、
+ * 「雨のち晴れか、ずっと晴れみたい」のようなあいまいな答えになっていた
+ * （2026-11-27 のプレゼンのデモのテストで10回とも）。あさってまでは予報を返す。
+ */
+const DAY_OFFSETS = Object.freeze({
+  today: 0,
+  tomorrow: 1,
+  day_after: 2,
+  今日: 0,
+  明日: 1,
+  あした: 1,
+  あさって: 2,
+  明後日: 2,
+});
+const DAY_LABELS = Object.freeze(['今日', '明日', 'あさって']);
+
+function dayOffsetOf(day) {
+  if (typeof day !== 'string') return null;
+  const key = day.trim().toLowerCase();
+  if (key === '' || key === 'now' || key === '今') return null;
+  return Object.prototype.hasOwnProperty.call(DAY_OFFSETS, key) ? DAY_OFFSETS[key] : null;
+}
+
+// 日本時間の何時か（予報の時刻から）
+function jstHour(date) {
+  return new Date(date.getTime() + 9 * 3600000).getUTCHours();
+}
+
+// 昼（6〜21時）の予報で、主な天気・降水確率を決める
+const DAY_START_HOUR = 6;
+const DAY_END_HOUR = 21;
+
+/**
+ * 予報の一覧から、ある日（今日から offset 日後、日本時間）の天気をまとめる。その日の予報が無ければ null。
+ *
+ * 主な天気は昼（6〜21時）にいちばん多いもの（同じ数なら早い時刻のもの）。夜遅くに「今日」と聞かれて
+ * 昼の予報がもう無いときは、残っている時間で決める。最高・最低気温はその日の予報全部から。
+ * 降水確率は昼の予報でいちばん高い値（%）。
+ */
+function summarizeDayForecast(list, offset, now = new Date()) {
+  const target = addDays(todayJst(now), offset);
+  const slots = (Array.isArray(list) ? list : [])
+    .filter((slot) => Number.isFinite(slot?.dt) && todayJst(new Date(slot.dt * 1000)) === target);
+  if (slots.length === 0) return null;
+
+  const daytime = slots.filter((slot) => {
+    const hour = jstHour(new Date(slot.dt * 1000));
+    return hour >= DAY_START_HOUR && hour <= DAY_END_HOUR;
+  });
+  const main = daytime.length > 0 ? daytime : slots;
+
+  const counts = new Map();
+  for (const slot of main) {
+    const w = slot.weather?.[0];
+    if (!w) continue;
+    const key = w.description || w.main || '';
+    const entry = counts.get(key) || { count: 0, main: w.main || '', description: w.description || '' };
+    entry.count += 1;
+    counts.set(key, entry);
+  }
+  let top = null;
+  for (const entry of counts.values()) {
+    if (!top || entry.count > top.count) top = entry;
+  }
+
+  const temps = (key) => slots.map((s) => Number(s.main?.[key])).filter(Number.isFinite);
+  const highs = [...temps('temp_max'), ...temps('temp')];
+  const lows = [...temps('temp_min'), ...temps('temp')];
+  const pops = main.map((s) => Number(s.pop)).filter(Number.isFinite);
+
+  return {
+    date: target,
+    weather: top?.main || 'unknown',
+    description: top?.description || '',
+    max: highs.length ? Math.round(Math.max(...highs)) : null,
+    min: lows.length ? Math.round(Math.min(...lows)) : null,
+    rain_chance: pops.length ? Math.round(Math.max(...pops) * 100) : null,
+  };
+}
+
+/**
  * OpenWeatherMap で現在の天気を取得する。
  *
  * city があればその都市。無ければ options.location（アプリの現在地、
@@ -142,6 +229,9 @@ function isCurrentLocation(city) {
  *
  * 以前は city が必須で、場所を言わずに「今日の天気は？」と聞くと、
  * ライムがどこかの都市を勝手に選んで答えていた。
+ *
+ * options.day が today / tomorrow / day_after（日本語の「明日」なども可）なら、
+ * 今の天気ではなくその日の予報を返す（summarizeDayForecast）。
  */
 async function getWeather(city, countryCode = null, injectedApiKey = null, options = {}) {
   // Lambdaでは環境変数へ平文保存せず、Secrets Managerから取得したキーを注入する。
@@ -165,7 +255,8 @@ async function getWeather(city, countryCode = null, injectedApiKey = null, optio
     };
   }
 
-  const url = new URL(OWM_API_URL);
+  const dayOffset = dayOffsetOf(options.day);
+  const url = new URL(dayOffset === null ? OWM_API_URL : OWM_FORECAST_URL);
   let normalizedCity = '';
 
   if (hasCity) {
@@ -204,6 +295,24 @@ async function getWeather(city, countryCode = null, injectedApiKey = null, optio
 
   const data = await res.json();
 
+  if (dayOffset !== null) {
+    const summary = summarizeDayForecast(data?.list, dayOffset, options.now || new Date());
+    if (!summary) {
+      return {
+        error: true,
+        message: `${DAY_LABELS[dayOffset]}の予報が見つからなかった。天気を作らずに、調べられなかったと伝える`,
+        tool: 'get_weather',
+      };
+    }
+    return {
+      city: data.city?.name || normalizedCity || '',
+      ...(hasCity ? {} : { source: 'current_location' }),
+      country: data.city?.country || 'unknown',
+      day: DAY_LABELS[dayOffset],
+      ...summary,
+    };
+  }
+
   return {
     city: data.name,
     // 現在地で調べたか（ライムが「今いるあたり」と言えるように）
@@ -219,4 +328,4 @@ async function getWeather(city, countryCode = null, injectedApiKey = null, optio
   };
 }
 
-module.exports = { getWeather, isCurrentLocation };
+module.exports = { getWeather, isCurrentLocation, dayOffsetOf, summarizeDayForecast };
