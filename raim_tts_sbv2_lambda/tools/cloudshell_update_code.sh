@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# 自作の声の関数の、src の .py だけを入れ替える（zip を作り直さない。CloudShell で流す）。
+# 自作の声の関数の、src の .py / .json（emotion_map.json など）だけを入れ替える（zip を作り直さない。CloudShell で流す）。
 #
 # やること:
 #   1. 今動いている関数のコードを落とす
-#   2. 指定した .py を、zip の中の同じ名前のファイルと入れ替える（zip に無い名前なら何もしないで止まる）
+#   2. 指定した .py / .json を、zip の中の同じ名前のファイルと入れ替える（zip に無い名前なら何もしないで止まる）
 #   3. S3 経由で関数のコードを更新する（環境変数や設定はそのまま）
 #   4. 冷えた状態から温めて、読み上げを1回試す（声は update_check.wav）
 #
@@ -24,10 +24,15 @@ WORK="$(mktemp -d)"
 log() { echo "[$(date +%H:%M:%S)] $*"; }
 fail() { echo "!! $*" >&2; exit 1; }
 
-[[ $# -gt 0 ]] || fail ".py を指定してください（bash cloudshell_update_code.sh raim_preprocess.py）"
+[[ $# -gt 0 ]] || fail ".py か .json を指定してください（bash cloudshell_update_code.sh raim_preprocess.py）"
 for f in "$@"; do
-  [[ -f "$f" && "$f" == *.py ]] || fail "$f がないか、.py ではありません"
-  python3 -m py_compile "$f" || fail "$f に書きまちがいがあります"
+  # 以前は .py だけ受けつけていた。声の設定（emotion_map.json）も入れ替えられるようにした（2026-12-04）。
+  [[ -f "$f" && ( "$f" == *.py || "$f" == *.json ) ]] || fail "$f がないか、.py / .json ではありません"
+  if [[ "$f" == *.py ]]; then
+    python3 -m py_compile "$f" || fail "$f に書きまちがいがあります"
+  else
+    python3 -c 'import json,sys; json.load(open(sys.argv[1], encoding="utf-8"))' "$f" || fail "$f に書きまちがいがあります"
+  fi
 done
 
 # 1. 今のコード
