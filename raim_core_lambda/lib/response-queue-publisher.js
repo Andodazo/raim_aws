@@ -177,6 +177,48 @@ function createResponseQueuePublisher({
   // 読点（最初のかたまりと、長すぎる文で使う）
   const COMMA = /[、，,]/;
 
+  // 「！」の扱い（2026-12-04 安藤さんと聞き比べて決定）。
+  //
+  // 以前は「！」でも文を切っていたので、自作の声は「！」の付いた文だけ急にうれしそうに読み、
+  // 次の文で急に落ち着いていた（文ごとに別々に合成するため）。
+  // - 明るい返事：「！」で終わる文は次の文とつなげて1回で合成する。「！」の勢いは残り、
+  //   1つの発話の中で自然に落ち着く。
+  // - 一番強い感情が caring / thoughtful / sad の返事：つなげずに、声にする文だけ「！」を「。」にする
+  //   （吹き出しは「！」のまま）。いたわる文まで弾まないように。
+  const CALM_EMOTIONS = new Set(['caring', 'thoughtful', 'sad']);
+  const EXCLAMATION_TAIL = /[。！？!?\n…‥」』）)】〕”’\s]+$/;
+
+  function isCalmVoice(voiceParams) {
+    const mix = voiceParams?.emotionMix;
+    if (!mix || typeof mix !== 'object') {
+      return false;
+    }
+    let dominant = '';
+    let dominantValue = 0;
+    for (const [emotion, value] of Object.entries(mix)) {
+      const number = Number(value);
+      if (Number.isFinite(number) && number > dominantValue) {
+        dominant = emotion;
+        dominantValue = number;
+      }
+    }
+    return CALM_EMOTIONS.has(dominant);
+  }
+
+  // かたまりが「！」で終わっているか（「！？」「！」」も含む。改行で終わるときはつなげない）
+  function endsWithExclamation(value) {
+    const tail = String(value).match(EXCLAMATION_TAIL)?.[0] || '';
+    return /[！!]/.test(tail) && !tail.includes('\n');
+  }
+
+  // 声にする文だけ「！」を和らげる：「！？」→「？」、「！、」「！」」→「、」「」」、残りの「！」→「。」
+  function softenExclamation(value) {
+    return String(value)
+      .replace(/[！!]*[？?][！!？?]*/g, '？')
+      .replace(/[！!]+(?=[、。…」』）)])/g, '')
+      .replace(/[！!]+/g, '。');
+  }
+
   function lastCommaIndex(value) {
     for (let index = value.length - 1; index >= 0; index -= 1) {
       if (COMMA.test(value[index])) {
@@ -184,6 +226,15 @@ function createResponseQueuePublisher({
       }
     }
     return -1;
+  }
+
+  // 文の終わりの直後に続く「！？」「」」などを含めた位置
+  function extendSentenceTail(end) {
+    let index = end;
+    while (index < textBuffer.length && SENTENCE_TAIL.test(textBuffer[index])) {
+      index += 1;
+    }
+    return index;
   }
 
   function cutTextBuffer(length) {
@@ -226,16 +277,38 @@ function createResponseQueuePublisher({
     }
 
     if (sentenceEnd >= 0 && sentenceEnd < sentenceMaximumCharacters) {
-      let end = sentenceEnd + 1;
-      while (end < textBuffer.length && SENTENCE_TAIL.test(textBuffer[end])) {
-        end += 1;
-      }
+      let end = extendSentenceTail(sentenceEnd + 1);
       // 文の終わりがバッファの最後にあるときは、「！？」や「」」が続くかもしれない。
       // 次の文字が届くまで待つ（返事の終わりなら待たない）。
-      if (end < textBuffer.length || force) {
-        return cutTextBuffer(end);
+      if (end >= textBuffer.length && !force) {
+        return null;
       }
-      return null;
+      // 明るい返事では、「！」で終わる文を次の文とつなげる（上の CALM_EMOTIONS の説明）。
+      // つなげても STREAM_SENTENCE_MAX_CHARACTERS を超えるなら、そこで切る。
+      if (!isCalmVoice(getVoiceParams())) {
+        while (endsWithExclamation(textBuffer.slice(0, end)) && end < textBuffer.length) {
+          const nextEnd = textBuffer.slice(end).search(SENTENCE_END);
+          if (nextEnd < 0) {
+            // 次の文の終わりがまだ届いていない。返事の終わりなら残りごと出す。
+            if (force) {
+              return cutTextBuffer(textBuffer.length);
+            }
+            if (textBuffer.length >= sentenceMaximumCharacters) {
+              break;
+            }
+            return null;
+          }
+          const mergedEnd = extendSentenceTail(end + nextEnd + 1);
+          if (mergedEnd > sentenceMaximumCharacters) {
+            break;
+          }
+          if (mergedEnd >= textBuffer.length && !force) {
+            return null;
+          }
+          end = mergedEnd;
+        }
+      }
+      return cutTextBuffer(end);
     }
 
     // 文の終わりが来ないまま長くなったら、その範囲の最後の「、」で切る。
@@ -257,12 +330,16 @@ function createResponseQueuePublisher({
    */
   function synthesizeOnce(chunkId, text, fixedLine = false) {
     return Promise.resolve()
-      .then(() => ttsClient.synthesize({
-        requestId,
-        chunkId,
-        text,
-        voiceParams: (fixedLine && getFixedLineVoiceParams ? getFixedLineVoiceParams() : getVoiceParams()) || undefined,
-      }))
+      .then(() => {
+        const voiceParams = (fixedLine && getFixedLineVoiceParams ? getFixedLineVoiceParams() : getVoiceParams()) || undefined;
+        return ttsClient.synthesize({
+          requestId,
+          chunkId,
+          // 落ち着いた返事の本文は、声にする文だけ「！」を「。」にする（上の CALM_EMOTIONS の説明）
+          text: !fixedLine && isCalmVoice(voiceParams) ? softenExclamation(text) : text,
+          voiceParams,
+        });
+      })
       .catch((error) => ({ error }));
   }
 
