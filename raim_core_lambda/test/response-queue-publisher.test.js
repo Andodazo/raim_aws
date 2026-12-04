@@ -414,13 +414,80 @@ test('最初の「、」が6文字未満なら切らない', async () => {
 
 test('「！？」や「」」は前の文に含める', async () => {
   const { publisher, deltas } = makeChunkPublisher();
-  const text = 'ほんとに！？「うそでしょ。」って思った。';
+  const text = 'ほんとに？「うそでしょ。」って思った。';
 
   await publisher.start();
   await streamText(publisher, text, 1);
   await publisher.completed({ text });
 
-  assert.deepEqual(deltas(), ['ほんとに！？', '「うそでしょ。」', 'って思った。']);
+  assert.deepEqual(deltas(), ['ほんとに？', '「うそでしょ。」', 'って思った。']);
+});
+
+// 「！」の扱い（2026-12-04）。明るい返事はつなげ、落ち着いた返事は声だけ「！」→「。」
+function makeExclamationPublisher(emotionMix) {
+  const commands = [];
+  const ttsTexts = [];
+  const publisher = createResponseQueuePublisher({
+    requestId: 'req-bang',
+    connectionId: 'connection-1',
+    sub: 'user-1',
+    source: 'websocket',
+  }, {
+    client: { send: async (command) => commands.push(command.input) },
+    env: { RESPONSE_QUEUE_URL: 'https://sqs.example/response.fifo' },
+    ttsClient: {
+      synthesize: async (request) => {
+        ttsTexts.push(request.text);
+        return { ok: true, format: 'wav', contentType: 'audio/wav', audio: 'AAAA', audioByteLength: 3 };
+      },
+    },
+    getVoiceParams: () => ({ emotionMix }),
+  });
+  const deltas = () => commands
+    .map((command) => JSON.parse(command.MessageBody))
+    .filter((message) => message.type === 'stream.delta' && !message.isFiller)
+    .map((message) => message.textDelta);
+  return { publisher, deltas, ttsTexts };
+}
+
+test('明るい返事では「！」で終わる文を次の文とつなげる', async () => {
+  const { publisher, deltas, ttsTexts } = makeExclamationPublisher({ happy: 0.8, excited: 0.2 });
+  const text = 'やったー！明日晴れるって。お出かけ日和だね。え、まじ！？すごい！ちゃんと見てたよ。';
+
+  await publisher.start();
+  await streamText(publisher, text, 1);
+  await publisher.completed({ text });
+
+  assert.deepEqual(deltas(), [
+    'やったー！明日晴れるって。',
+    'お出かけ日和だね。',
+    'え、まじ！？すごい！ちゃんと見てたよ。',
+  ]);
+  assert.deepEqual(ttsTexts, deltas());
+});
+
+test('「！」で返事が終わるときや、つなげると長すぎるときは、つなげない', async () => {
+  const { publisher, deltas } = makeExclamationPublisher({ happy: 1 });
+  const long = `${'あ'.repeat(58)}。`;
+  const text = `うれしい！${long}それな！`;
+
+  await publisher.start();
+  await streamText(publisher, text, 3);
+  await publisher.completed({ text });
+
+  assert.deepEqual(deltas(), ['うれしい！', long, 'それな！']);
+});
+
+test('落ち着いた返事ではつなげず、声にする文だけ「！」を「。」にする', async () => {
+  const { publisher, deltas, ttsTexts } = makeExclamationPublisher({ caring: 0.6, happy: 0.4 });
+  const text = 'おつかれ！今日もよくがんばったね。ほんと！？「えらい！」って思うよ。';
+
+  await publisher.start();
+  await streamText(publisher, text, 2);
+  await publisher.completed({ text });
+
+  assert.deepEqual(deltas(), ['おつかれ！', '今日もよくがんばったね。', 'ほんと！？', '「えらい！」', 'って思うよ。']);
+  assert.deepEqual(ttsTexts, ['おつかれ。', '今日もよくがんばったね。', 'ほんと？', '「えらい」', 'って思うよ。']);
 });
 
 test('文の終わりが60文字来なければ、最後の「、」で切る（無ければ60文字で切る）', async () => {
