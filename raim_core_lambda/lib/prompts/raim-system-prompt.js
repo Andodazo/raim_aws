@@ -137,6 +137,9 @@
 // 「ライムしかいない」の往復にも指示を足すようにした（lib/care-nudge.js）。ふつうの会話に反応しないよう、言葉はしぼっている。
 // v6.17: 「私にだけ」「私の前でだけ」は指示で禁止しても9回中2回出たので、ケアの指示を足した往復だけ、返事の言葉を
 // 「私に」「私の前で」に置きかえるようにした（lib/care-nudge.js の softenExclusiveWording）。ふつうの会話にはかけない。
+// v6.18: get_weather が今の天気しか返せず、「明日の八王子の天気は？」で web_search に切り替えて
+// 「雨のち晴れか、ずっと晴れみたい」とあいまいに答えていた（2026-11-27 のプレゼンのデモのテストで10回とも）。
+// get_weather であさってまでの予報を返せるようにし、ツールのルールの行だけ直した（人格・口調は変えていない）。
 
 const DEFAULT_PERSONA = 'bright';
 const PERSONA_NAMES = Object.freeze(['bright', 'downer', 'twitter']);
@@ -149,7 +152,7 @@ function resolvePersonaName(name) {
 const RAIM_PERSONA = resolvePersonaName(process.env.RAIM_PERSONA);
 
 // 会話ログを比べるときに、どの人格で話したか分かるよう版名に含める
-const RAIM_SYSTEM_PROMPT_VERSION = `raim-system-v6.17-${RAIM_PERSONA}`;
+const RAIM_SYSTEM_PROMPT_VERSION = `raim-system-v6.18-${RAIM_PERSONA}`;
 
 // ─────────────────────────────────────────────
 // 時刻コンテキスト（JST）
@@ -533,7 +536,7 @@ const TOOLS_APPENDIX = `
 
 【利用可能なツール（この2つだけ）】
 1. **web_search**: 最新情報、ニュース、知らないトピックの検索
-2. **get_weather**: 都市の現在の天気・気温
+2. **get_weather**: 都市の天気・気温（今・今日・明日・あさって）
 
 【重要 - ツール名について】
 - 上記の2つ以外のツールは絶対に存在しない
@@ -556,7 +559,7 @@ const TOOLS_APPENDIX = `
 - 地名を言っていないときだけ city に "現在地" と入れる。都市を勝手に決めない
 - 結果に source: "current_location" があれば、ユーザーの今いるあたりの天気
 - 結果に needs_place があれば、天気を答えずに「どこの天気？」と聞く
-- get_weather で分かるのは「今の天気」だけ。明日以降の天気は web_search で調べる
+- get_weather で分かるのはあさってまで。今日・明日・あさってを聞かれたら day に today / tomorrow / day_after を入れる（今の天気なら入れない）。それより先は web_search で調べる
 
 【web_search の使い方】
 - query は具体的なキーワードで

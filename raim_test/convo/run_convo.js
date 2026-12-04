@@ -28,6 +28,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { checkReply, findRepeats, countWatchWords } = require('./checks');
+const { findStrayText } = require('./presentation_test');
 
 // ─────────────────────────────────────────────
 // 引数
@@ -42,6 +43,7 @@ function parseArgs(argv) {
     runs: 1,
     concurrency: 3,
     fake: false,
+    tools: false,
     out: '',
     persona: '',
     region: '',
@@ -64,6 +66,7 @@ function parseArgs(argv) {
     else if (arg === '--runs') options.runs = Math.max(1, Number(next()) || 1);
     else if (arg === '--concurrency') options.concurrency = Math.max(1, Number(next()) || 1);
     else if (arg === '--fake') options.fake = true;
+    else if (arg === '--tools') options.tools = true;
     else if (arg === '--out') options.out = next();
     else if (arg === '--persona') options.persona = next();
     else if (arg === '--region') options.region = next();
@@ -94,6 +97,7 @@ node run_convo.js --core <Core の zip を展開したフォルダ> [オプシ�
   --persona <name>    人格（bright / downer / twitter）。既定は環境変数のまま
   --region <name>     AWS のリージョン（既定 ap-northeast-1）
   --out <file>        結果のファイル名（既定 convo-report-<日時>.txt と .json）
+  --tools             天気・検索・手帳のツールを本物のまま使う（プレゼンのデモのテスト。既定は使わない）
   --fake              Mantle と場面選びをニセにして、AWS を使わずに流れだけ確かめる
 `.trim();
 
@@ -120,8 +124,8 @@ function applyEnvironment(options) {
     process.env.RAIM_PERSONA = options.persona;
   }
 
-  // 検索・天気は使わない（下の isToolUseEnabled でも止めている）
-  process.env.FACT_CHECK_SEARCH = 'false';
+  // 検索・天気は使わない（下の isToolUseEnabled でも止めている）。--tools のときだけ本物のまま
+  if (!options.tools) process.env.FACT_CHECK_SEARCH = 'false';
 }
 
 // ─────────────────────────────────────────────
@@ -200,7 +204,7 @@ const clone = (value) => (value == null ? value : JSON.parse(JSON.stringify(valu
  * 1つの会話ぶんの、メモリの中だけの保存先。
  * Core が DynamoDB に読み書きする部分をここに置き換える。
  */
-function createMemoryStore(core, { sub, userMemory = '', planner = [], recentGreetings = [] }) {
+function createMemoryStore(core, { sub, userMemory = '', planner = [], recentGreetings = [], tools = false }) {
   const session = {
     sub,
     activeThreadId: '',
@@ -211,9 +215,12 @@ function createMemoryStore(core, { sub, userMemory = '', planner = [], recentGre
   };
   let thread = null;
   const plannerItems = buildPlannerItems(planner);
+  // --tools のとき、使ったツールの名前（往復ごとに取り出す）
+  let toolCalls = [];
 
   return {
     getThreadSnapshot: () => clone(thread),
+    takeToolCalls: () => { const out = toolCalls; toolCalls = []; return out; },
 
     dependencies: {
       getOrCreateUserSession: async () => clone(session),
@@ -273,13 +280,13 @@ function createMemoryStore(core, { sub, userMemory = '', planner = [], recentGre
       dispatchSummarization: async () => true,
 
       // 予定の手帳もメモリの中だけ（台本の planner。あとで聞く・朝のまとめを見る）
-      plannerStore: createMemoryPlanner(plannerItems),
+      plannerStore: createMemoryPlanner(plannerItems, (name) => toolCalls.push(name)),
       briefWeather: async () => [],
 
-      // 口調を見るテストなので、検索・天気は使わない
-      isToolUseEnabled: async () => false,
+      // 口調を見るテストなので、検索・天気は使わない（--tools のときは Core のまま本物を使う）
+      ...(tools ? {} : { isToolUseEnabled: async () => false }),
       resolveImages: async () => [],
-      onToolCallStart: async () => {},
+      onToolCallStart: async ({ toolName } = {}) => { if (toolName) toolCalls.push(toolName); },
       onClientAction: async () => {},
     },
   };
@@ -339,8 +346,25 @@ function buildPlannerItems(planner = []) {
   });
 }
 
-function createMemoryPlanner(items) {
+function createMemoryPlanner(items, onWrite = () => {}) {
+  // ツールで書いたとき（予定・タイマー・メモ・リスト）。--tools のテストで、使ったツールとして数える
+  const put = (toolName, item) => {
+    items.push(item);
+    onWrite(toolName);
+    return clone(item);
+  };
+  const stamp = () => new Date().toISOString();
   return {
+    addEvent: async (_sub, input) => put('add_schedule', {
+      itemId: `ev_convo-${items.length}`, kind: 'event', title: input.title, date: input.date, time: input.time || '',
+      note: input.note || '', importance: input.importance || 'normal', lines: input.lines || {}, createdAt: stamp(), updatedAt: stamp(),
+    }),
+    addTimer: async (_sub, input) => put('set_timer', {
+      itemId: `tm_convo-${items.length}`, kind: 'timer', title: input.title || 'タイマー', durationSec: Number(input.durationSec) || 0,
+      endsAt: new Date(Date.now() + (Number(input.durationSec) || 0) * 1000).toISOString(), createdAt: stamp(), updatedAt: stamp(),
+    }),
+    addMemo: async (_sub, input) => put('add_memo', { itemId: `mm_convo-${items.length}`, kind: 'memo', text: input.text, createdAt: stamp(), updatedAt: stamp() }),
+    addList: async (_sub, input) => put('add_to_list', { itemId: `ls_convo-${items.length}`, kind: 'list', title: input.title, entries: input.entries || [], createdAt: stamp(), updatedAt: stamp() }),
     listItems: async () => clone(items),
     getItem: async (_sub, itemId) => clone(items.find((i) => i.itemId === itemId) || null),
     updateItem: async (_sub, itemId, changes) => {
@@ -385,13 +409,14 @@ function createFakeDependencies() {
 // 1つの台本を流す
 // ─────────────────────────────────────────────
 
-async function runScenario({ core, scenario, runIndex, fake }) {
+async function runScenario({ core, scenario, runIndex, fake, tools = false }) {
   const sub = `convo-${scenario.id}-${runIndex}-${Math.random().toString(36).slice(2, 8)}`;
   const store = createMemoryStore(core, {
     sub,
     userMemory: scenario.memory || '',
     planner: scenario.planner || [],
     recentGreetings: scenario.recentGreetings || [],
+    tools,
   });
   // 手帳のある台本は、手帳を持つアプリとして送る（会話の途中で「そういえば」を聞くのはそのときだけ）
   const features = scenario.planner ? ['planner'] : [];
@@ -471,6 +496,17 @@ async function runScenario({ core, scenario, runIndex, fake }) {
     const flags = error
       ? [`エラー: ${error}`]
       : checkReply(reply, { ...(scenario.expect || {}), ...step.expect });
+    const usedTools = store.takeToolCalls();
+    // 台本で決めたツールを使ったか（--tools のときだけ。expect.tool は名前のどれか1つ）
+    const wantTools = [].concat(step.expect?.tool || []);
+    if (tools && !error && wantTools.length && !wantTools.some((t) => usedTools.includes(t))) {
+      flags.push(`ツールを使わなかった（ほしい: ${wantTools.join('/')}${usedTools.length ? ` 使った: ${usedTools.join(',')}` : ''}）`);
+    }
+    if (tools && !error) {
+      const stray = findStrayText(reply);
+      if (stray.length) flags.push(`英語・くずれた文字: ${stray.join(' ')}`);
+      if (/(よな|てな|かもな|だぜ)(ー|[？！。!?]|$)/m.test(reply)) flags.push('男っぽい語尾');
+    }
 
     results.push({
       say: step.say,
@@ -478,6 +514,7 @@ async function runScenario({ core, scenario, runIndex, fake }) {
       reminder: Boolean(step.reminder),
       reply,
       error,
+      tools: usedTools,
       waiting,
       firstTextMs,
       sceneId,
@@ -590,7 +627,8 @@ function formatReport({ cores, scenarios, byCore, startedAt, options }) {
           const firstText = r.ms >= 8000 && r.firstTextMs !== null && r.firstTextMs !== undefined
             ? ` 最初の文字 ${(r.firstTextMs / 1000).toFixed(1)}s`
             : '';
-          const meta = `${r.sceneId || '-'}/${r.mode || '-'} ${(r.ms / 1000).toFixed(1)}s${firstText}`;
+          const toolText = r.tools?.length ? ` ツール:${r.tools.join(',')}` : '';
+          const meta = `${r.sceneId || '-'}/${r.mode || '-'} ${(r.ms / 1000).toFixed(1)}s${firstText}${toolText}`;
           lines.push(`    ${label}ライム: ${body}   [${meta}]${r.flags.length ? `  ⚠ ${r.flags.join(' / ')}` : ''}`);
         });
       }
@@ -701,7 +739,7 @@ async function main() {
     for (let run = 1; run <= options.runs; run++) {
       for (const scenario of scenarios) {
         tasks.push(async () => {
-          const result = await runScenario({ core, scenario, runIndex: run, fake: options.fake });
+          const result = await runScenario({ core, scenario, runIndex: run, fake: options.fake, tools: options.tools });
           write(`${core.label ? `[${core.label}] ` : ''}${scenario.id}${options.runs > 1 ? ` #${run}` : ''}: ${result.results.length}往復${countFlags(result) ? ` ⚠${countFlags(result)}` : ''}`);
           return result;
         });
