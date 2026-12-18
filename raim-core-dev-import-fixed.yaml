@@ -1,0 +1,539 @@
+---
+Metadata:
+  AWSToolsMetrics:
+    IaC_Generator: "arn:aws:cloudformation:ap-northeast-1:990442281360:generatedTemplate/edf36d94-a105-4be7-a64c-1f0227449a23"
+Parameters:
+  LambdaFunctionRAiMSummaryLambdadevCodeS3ObjectStorageModeFxRMW:
+    NoEcho: "true"
+    Type: "String"
+    Description: "Specifies the storage mode for the deployment package. Use ``COPY``\
+      \ to store the package in LAMlong-managed storage. Use ``REFERENCE`` to read\
+      \ the package directly from the Amazon S3 bucket. If omitted, the default is\
+      \ ``COPY``.Possible values: [COPY, REFERENCE]\nThis property can be replaced\
+      \ with other types"
+  LambdaFunctionRAiMSummaryLambdadevCodeS3ObjectVersionaxbIs:
+    NoEcho: "true"
+    Type: "String"
+    Description: "For versioned objects, the version of the deployment package object\
+      \ to use."
+  LambdaFunctionRAiMCoreLambdadevCodeS3ObjectStorageModelOPo4:
+    NoEcho: "true"
+    Type: "String"
+    Description: "Specifies the storage mode for the deployment package. Use ``COPY``\
+      \ to store the package in LAMlong-managed storage. Use ``REFERENCE`` to read\
+      \ the package directly from the Amazon S3 bucket. If omitted, the default is\
+      \ ``COPY``.Possible values: [COPY, REFERENCE]\nThis property can be replaced\
+      \ with other types"
+  LambdaFunctionRAiMCoreLambdadevCodeImageUrieXHal:
+    NoEcho: "true"
+    Type: "String"
+    Description: "URI of a [container image](https://docs.aws.amazon.com/lambda/latest/dg/lambda-images.html)\
+      \ in the Amazon ECR registry."
+  LambdaFunctionRAiMCoreLambdadevCodeZipFileSs88R:
+    NoEcho: "true"
+    Type: "String"
+    Description: "(Node.js and Python) The source code of your Lambda function. If\
+      \ you include your function source inline with this parameter, CFN places it\
+      \ in a file named ``index`` and zips it to create a [deployment package](https://docs.aws.amazon.com/lambda/latest/dg/gettingstarted-package.html).\
+      \ This zip file cannot exceed 4MB. For the ``Handler`` property, the first part\
+      \ of the handler identifier must be ``index``. For example, ``index.handler``.\n\
+      \  When you specify source code inline for a Node.js function, the ``index``\
+      \ file that CFN creates uses the extension ``.js``. This means that Node.js\
+      \ treats the file as a CommonJS module.\n When using Node.js 24 or later, Node.js\
+      \ can automatically detect if a ``.js`` file should be treated as CommonJS or\
+      \ as an ES module. To enable auto-detection, add the ``--experimental-detect-module``\
+      \ flag to the ``NODE_OPTIONS`` environment variable. For more information, see\
+      \ [Experimental Node.js features](https://docs.aws.amazon.com//lambda/latest/dg/lambda-nodejs.html#nodejs-experimental-features).\n\
+      \   For JSON, you must escape quotes and special characters such as newline\
+      \ (``\\n``) with a backslash.\n If you specify a function that interacts with\
+      \ an AWS CloudFormation custom resource, you don't have to write your own functions\
+      \ to send responses to the custom resource that invoked the function. AWS CloudFormation\
+      \ provides a response module ([cfn-response](https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/cfn-lambda-function-code-cfnresponsemodule.html))\
+      \ that simplifies sending responses. See [Using Lambda with CloudFormation](https://docs.aws.amazon.com/lambda/latest/dg/services-cloudformation.html)\
+      \ for details."
+  LambdaFunctionRAiMCoreLambdadevCodeS3ObjectVersiontuFjY:
+    NoEcho: "true"
+    Type: "String"
+    Description: "For versioned objects, the version of the deployment package object\
+      \ to use."
+  LambdaFunctionRAiMSummaryLambdadevCodeSourceKMSKeyArnPl2g2:
+    NoEcho: "true"
+    Type: "String"
+    Description: "The ARN of the KMSlong (KMS) customer managed key that's used to\
+      \ encrypt your function's .zip deployment package. If you don't provide a customer\
+      \ managed key, Lambda uses an [owned key](https://docs.aws.amazon.com/kms/latest/developerguide/concepts.html#aws-owned-cmk)."
+  LambdaFunctionRAiMTTSLambdadevCodeSourceKMSKeyArnWciXx:
+    NoEcho: "true"
+    Type: "String"
+    Description: "The ARN of the KMSlong (KMS) customer managed key that's used to\
+      \ encrypt your function's .zip deployment package. If you don't provide a customer\
+      \ managed key, Lambda uses an [owned key](https://docs.aws.amazon.com/kms/latest/developerguide/concepts.html#aws-owned-cmk)."
+  LambdaFunctionRAiMSummaryLambdadevCodeS3BucketlJZyl:
+    NoEcho: "true"
+    Type: "String"
+    Description: "An Amazon S3 bucket in the same AWS-Region as your function. The\
+      \ bucket can be in a different AWS-account."
+  LambdaFunctionRAiMCoreLambdadevCodeS3Bucketxoam3:
+    NoEcho: "true"
+    Type: "String"
+    Description: "An Amazon S3 bucket in the same AWS-Region as your function. The\
+      \ bucket can be in a different AWS-account."
+  LambdaFunctionRAiMTTSLambdadevCodeZipFileHWiHC:
+    NoEcho: "true"
+    Type: "String"
+    Description: "(Node.js and Python) The source code of your Lambda function. If\
+      \ you include your function source inline with this parameter, CFN places it\
+      \ in a file named ``index`` and zips it to create a [deployment package](https://docs.aws.amazon.com/lambda/latest/dg/gettingstarted-package.html).\
+      \ This zip file cannot exceed 4MB. For the ``Handler`` property, the first part\
+      \ of the handler identifier must be ``index``. For example, ``index.handler``.\n\
+      \  When you specify source code inline for a Node.js function, the ``index``\
+      \ file that CFN creates uses the extension ``.js``. This means that Node.js\
+      \ treats the file as a CommonJS module.\n When using Node.js 24 or later, Node.js\
+      \ can automatically detect if a ``.js`` file should be treated as CommonJS or\
+      \ as an ES module. To enable auto-detection, add the ``--experimental-detect-module``\
+      \ flag to the ``NODE_OPTIONS`` environment variable. For more information, see\
+      \ [Experimental Node.js features](https://docs.aws.amazon.com//lambda/latest/dg/lambda-nodejs.html#nodejs-experimental-features).\n\
+      \   For JSON, you must escape quotes and special characters such as newline\
+      \ (``\\n``) with a backslash.\n If you specify a function that interacts with\
+      \ an AWS CloudFormation custom resource, you don't have to write your own functions\
+      \ to send responses to the custom resource that invoked the function. AWS CloudFormation\
+      \ provides a response module ([cfn-response](https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/cfn-lambda-function-code-cfnresponsemodule.html))\
+      \ that simplifies sending responses. See [Using Lambda with CloudFormation](https://docs.aws.amazon.com/lambda/latest/dg/services-cloudformation.html)\
+      \ for details."
+  LambdaFunctionRAiMTTSLambdadevCodeS3BucketphH2P:
+    NoEcho: "true"
+    Type: "String"
+    Description: "An Amazon S3 bucket in the same AWS-Region as your function. The\
+      \ bucket can be in a different AWS-account."
+  LambdaFunctionRAiMSummaryLambdadevCodeS3Key2QibG:
+    NoEcho: "true"
+    Type: "String"
+    Description: "The Amazon S3 key of the deployment package."
+  LambdaFunctionRAiMCoreLambdadevCodeSourceKMSKeyArn78zfI:
+    NoEcho: "true"
+    Type: "String"
+    Description: "The ARN of the KMSlong (KMS) customer managed key that's used to\
+      \ encrypt your function's .zip deployment package. If you don't provide a customer\
+      \ managed key, Lambda uses an [owned key](https://docs.aws.amazon.com/kms/latest/developerguide/concepts.html#aws-owned-cmk)."
+  LambdaFunctionRAiMTTSLambdadevCodeS3Keyay6wp:
+    NoEcho: "true"
+    Type: "String"
+    Description: "The Amazon S3 key of the deployment package."
+  LambdaFunctionRAiMSummaryLambdadevCodeImageUri7kaN2:
+    NoEcho: "true"
+    Type: "String"
+    Description: "URI of a [container image](https://docs.aws.amazon.com/lambda/latest/dg/lambda-images.html)\
+      \ in the Amazon ECR registry."
+  LambdaFunctionRAiMTTSLambdadevCodeImageUriC8pJe:
+    NoEcho: "true"
+    Type: "String"
+    Description: "URI of a [container image](https://docs.aws.amazon.com/lambda/latest/dg/lambda-images.html)\
+      \ in the Amazon ECR registry."
+  LambdaFunctionRAiMTTSLambdadevCodeS3ObjectStorageModejtgF8:
+    NoEcho: "true"
+    Type: "String"
+    Description: "Specifies the storage mode for the deployment package. Use ``COPY``\
+      \ to store the package in LAMlong-managed storage. Use ``REFERENCE`` to read\
+      \ the package directly from the Amazon S3 bucket. If omitted, the default is\
+      \ ``COPY``.Possible values: [COPY, REFERENCE]\nThis property can be replaced\
+      \ with other types"
+  LambdaFunctionRAiMSummaryLambdadevCodeZipFileYao6P:
+    NoEcho: "true"
+    Type: "String"
+    Description: "(Node.js and Python) The source code of your Lambda function. If\
+      \ you include your function source inline with this parameter, CFN places it\
+      \ in a file named ``index`` and zips it to create a [deployment package](https://docs.aws.amazon.com/lambda/latest/dg/gettingstarted-package.html).\
+      \ This zip file cannot exceed 4MB. For the ``Handler`` property, the first part\
+      \ of the handler identifier must be ``index``. For example, ``index.handler``.\n\
+      \  When you specify source code inline for a Node.js function, the ``index``\
+      \ file that CFN creates uses the extension ``.js``. This means that Node.js\
+      \ treats the file as a CommonJS module.\n When using Node.js 24 or later, Node.js\
+      \ can automatically detect if a ``.js`` file should be treated as CommonJS or\
+      \ as an ES module. To enable auto-detection, add the ``--experimental-detect-module``\
+      \ flag to the ``NODE_OPTIONS`` environment variable. For more information, see\
+      \ [Experimental Node.js features](https://docs.aws.amazon.com//lambda/latest/dg/lambda-nodejs.html#nodejs-experimental-features).\n\
+      \   For JSON, you must escape quotes and special characters such as newline\
+      \ (``\\n``) with a backslash.\n If you specify a function that interacts with\
+      \ an AWS CloudFormation custom resource, you don't have to write your own functions\
+      \ to send responses to the custom resource that invoked the function. AWS CloudFormation\
+      \ provides a response module ([cfn-response](https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/cfn-lambda-function-code-cfnresponsemodule.html))\
+      \ that simplifies sending responses. See [Using Lambda with CloudFormation](https://docs.aws.amazon.com/lambda/latest/dg/services-cloudformation.html)\
+      \ for details."
+  LambdaFunctionRAiMAPILambdadevCodeS3Key2bAdM:
+    NoEcho: "true"
+    Type: "String"
+    Description: "The Amazon S3 key of the deployment package."
+  LambdaFunctionRAiMTTSLambdadevCodeS3ObjectVersionQJaoI:
+    NoEcho: "true"
+    Type: "String"
+    Description: "For versioned objects, the version of the deployment package object\
+      \ to use."
+  LambdaFunctionRAiMAPILambdadevCodeS3BucketIU1DO:
+    NoEcho: "true"
+    Type: "String"
+    Description: "An Amazon S3 bucket in the same AWS-Region as your function. The\
+      \ bucket can be in a different AWS-account."
+  LambdaFunctionRAiMCoreLambdadevCodeS3KeyiW2Yd:
+    NoEcho: "true"
+    Type: "String"
+    Description: "The Amazon S3 key of the deployment package."
+Resources:
+  SQSQueueRaimsummaryrequestdevfifo:
+    UpdateReplacePolicy: "Retain"
+    Type: "AWS::SQS::Queue"
+    DeletionPolicy: "Retain"
+    Properties:
+      ReceiveMessageWaitTimeSeconds: 0
+      FifoThroughputLimit: "perQueue"
+      FifoQueue: true
+      MaximumMessageSize: 1048576
+      VisibilityTimeout: 900
+      SqsManagedSseEnabled: true
+      DelaySeconds: 0
+      RedrivePolicy:
+        deadLetterTargetArn: "arn:aws:sqs:ap-northeast-1:990442281360:raim-summary-request-dlq-dev.fifo"
+        maxReceiveCount: 3
+      MessageRetentionPeriod: 86400
+      DeduplicationScope: "queue"
+      ContentBasedDeduplication: false
+      QueueName: "raim-summary-request-dev.fifo"
+      Tags:
+      - Value: "Sign"
+        Key: "Team"
+  SQSQueueRAiMCoreRequestdevfifo:
+    UpdateReplacePolicy: "Retain"
+    Type: "AWS::SQS::Queue"
+    DeletionPolicy: "Retain"
+    Properties:
+      ReceiveMessageWaitTimeSeconds: 0
+      SqsManagedSseEnabled: true
+      FifoThroughputLimit: "perQueue"
+      DelaySeconds: 0
+      FifoQueue: true
+      MessageRetentionPeriod: 345600
+      MaximumMessageSize: 1048576
+      DeduplicationScope: "queue"
+      VisibilityTimeout: 30
+      ContentBasedDeduplication: true
+      QueueName: "RAiM-CoreRequest-dev.fifo"
+      Tags:
+      - Value: "Sign"
+        Key: "Team"
+  DynamoDBTableRAiMCoreRequestdev:
+    UpdateReplacePolicy: "Retain"
+    Type: "AWS::DynamoDB::Table"
+    DeletionPolicy: "Retain"
+    Properties:
+      SSESpecification:
+        SSEEnabled: false
+      TableName: "RAiM-CoreRequest-dev"
+      AttributeDefinitions:
+      - AttributeType: "S"
+        AttributeName: "requestKey"
+      ContributorInsightsSpecification:
+        Enabled: false
+      BillingMode: "PAY_PER_REQUEST"
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: false
+      WarmThroughput:
+        ReadUnitsPerSecond: 12000
+        WriteUnitsPerSecond: 4000
+      KeySchema:
+      - KeyType: "HASH"
+        AttributeName: "requestKey"
+      DeletionProtectionEnabled: false
+      TableClass: "STANDARD"
+      Tags:
+      - Value: "Sign"
+        Key: "Team"
+      TimeToLiveSpecification:
+        Enabled: false
+  LambdaFunctionRAiMSummaryLambdadev:
+    UpdateReplacePolicy: "Retain"
+    Type: "AWS::Lambda::Function"
+    DeletionPolicy: "Retain"
+    Properties:
+      MemorySize: 256
+      Description: ""
+      TracingConfig:
+        Mode: "PassThrough"
+      Timeout: 180
+      RuntimeManagementConfig:
+        UpdateRuntimeOn: "Auto"
+      Handler: "index.handler"
+      Code:
+        S3Bucket:
+          Ref: "LambdaFunctionRAiMSummaryLambdadevCodeS3BucketlJZyl"
+        S3Key:
+          Ref: "LambdaFunctionRAiMSummaryLambdadevCodeS3Key2QibG"
+      Role: "arn:aws:iam::990442281360:role/RAiM-ApiLambdaRole"
+      FileSystemConfigs: []
+      FunctionName: "RAiM-Summary-Lambda-dev"
+      Runtime: "nodejs24.x"
+      PackageType: "Zip"
+      LoggingConfig:
+        LogFormat: "Text"
+        LogGroup: "/aws/lambda/RAiM-Summary-Lambda-dev"
+      RecursiveLoop: "Terminate"
+      Environment:
+        Variables:
+          SUMMARY_MODE: "full"
+          SUMMARY_IDLE_DAYS: "7"
+          SUMMARY_RESET_SESSION: "true"
+          SUMMARIZE_ENABLED: "true"
+          SUMMARY_MAX_OUTPUT_TOKENS: "1024"
+          SUMMARY_RESET_TOKEN_THRESHOLD: "150000"
+          MANTLE_MODEL: "google.gemma-4-31b"
+          MANTLE_API_KEY_SECRET_ARN: "arn:aws:secretsmanager:ap-northeast-1:990442281360:secret:raim/dev/bedrock-api-key-YCKGge"
+          SUMMARY_WEEKLY_LIMIT: "50"
+          MANTLE_SECRET_REGION: "ap-northeast-1"
+          OPENAI_BASE_URL: "https://bedrock-mantle.us-east-1.api.aws/openai/v1"
+          USER_SESSION_TABLE_NAME: "RAiM-UserSession-dev"
+          SUMMARY_REASONING_EFFORT: "medium"
+          SUMMARY_TIMEOUT_MS: "30000"
+          MANTLE_API_KEY_SECRET_JSON_KEY: "apiKey"
+          CONVERSATION_THREAD_TABLE_NAME: "RAiM-ConversationThread-dev"
+      EphemeralStorage:
+        Size: 512
+      Architectures:
+      - "x86_64"
+  LambdaFunctionRAiMAPILambdadev:
+    UpdateReplacePolicy: "Retain"
+    Type: "AWS::Lambda::Function"
+    DeletionPolicy: "Retain"
+    Properties:
+      MemorySize: 128
+      Description: ""
+      TracingConfig:
+        Mode: "PassThrough"
+      Timeout: 3
+      RuntimeManagementConfig:
+        UpdateRuntimeOn: "Auto"
+      Handler: "index.handler"
+      Code:
+        S3Bucket:
+          Ref: "LambdaFunctionRAiMAPILambdadevCodeS3BucketIU1DO"
+        S3Key:
+          Ref: "LambdaFunctionRAiMAPILambdadevCodeS3Key2bAdM"
+      Role: "arn:aws:iam::990442281360:role/RAiM-ApiLambdaRole"
+      FileSystemConfigs: []
+      FunctionName: "RAiM-API-Lambda-dev"
+      Runtime: "nodejs24.x"
+      PackageType: "Zip"
+      LoggingConfig:
+        LogFormat: "Text"
+        LogGroup: "/aws/lambda/RAiM-API-Lambda-dev"
+      RecursiveLoop: "Terminate"
+      EphemeralStorage:
+        Size: 512
+      Tags:
+      - Value: "Sign"
+        Key: "Team"
+      Architectures:
+      - "x86_64"
+  DynamoDBTableRAiMUserSessiondev:
+    UpdateReplacePolicy: "Retain"
+    Type: "AWS::DynamoDB::Table"
+    DeletionPolicy: "Retain"
+    Properties:
+      SSESpecification:
+        SSEEnabled: false
+      TableName: "RAiM-UserSession-dev"
+      AttributeDefinitions:
+      - AttributeType: "S"
+        AttributeName: "sub"
+      ContributorInsightsSpecification:
+        Enabled: false
+      BillingMode: "PAY_PER_REQUEST"
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: false
+      WarmThroughput:
+        ReadUnitsPerSecond: 12000
+        WriteUnitsPerSecond: 4000
+      KeySchema:
+      - KeyType: "HASH"
+        AttributeName: "sub"
+      DeletionProtectionEnabled: false
+      TableClass: "STANDARD"
+      Tags:
+      - Value: "Sign"
+        Key: "Team"
+      TimeToLiveSpecification:
+        Enabled: false
+  IAMRoleRAiMApiLambdaRole:
+    UpdateReplacePolicy: "Retain"
+    Type: "AWS::IAM::Role"
+    DeletionPolicy: "Retain"
+    Properties:
+      Path: "/"
+      ManagedPolicyArns:
+      - "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
+      - "arn:aws:iam::aws:policy/AmazonDynamoDBFullAccess_v2"
+      - "arn:aws:iam::aws:policy/AmazonBedrockFullAccess"
+      - "arn:aws:iam::aws:policy/AmazonS3ReadOnlyAccess"
+      - "arn:aws:iam::aws:policy/AmazonSQSFullAccess"
+      - "arn:aws:iam::aws:policy/AWSSecretsManagerClientReadOnly"
+      - "arn:aws:iam::aws:policy/service-role/AWSLambdaRole"
+      MaxSessionDuration: 3600
+      RoleName: "RAiM-ApiLambdaRole"
+      Description: "Allows Lambda functions to call AWS services on your behalf."
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+        - Action: "sts:AssumeRole"
+          Effect: "Allow"
+          Principal:
+            Service: "lambda.amazonaws.com"
+  IAMRoleRAiMStubLambdaRole:
+    UpdateReplacePolicy: "Retain"
+    Type: "AWS::IAM::Role"
+    DeletionPolicy: "Retain"
+    Properties:
+      Path: "/"
+      ManagedPolicyArns:
+      - "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
+      MaxSessionDuration: 3600
+      RoleName: "RAiM-StubLambdaRole"
+      Description: "Allows Lambda functions to call AWS services on your behalf."
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+        - Action: "sts:AssumeRole"
+          Effect: "Allow"
+          Principal:
+            Service: "lambda.amazonaws.com"
+  LambdaFunctionRAiMTTSLambdadev:
+    UpdateReplacePolicy: "Retain"
+    Type: "AWS::Lambda::Function"
+    DeletionPolicy: "Retain"
+    Properties:
+      MemorySize: 10240
+      Description: ""
+      TracingConfig:
+        Mode: "PassThrough"
+      Timeout: 120
+      Code:
+        ImageUri:
+          Ref: "LambdaFunctionRAiMTTSLambdadevCodeImageUriC8pJe"
+      Role: "arn:aws:iam::990442281360:role/RAiM-StubLambdaRole"
+      FileSystemConfigs: []
+      FunctionName: "RAiM-TTS-Lambda-dev"
+      PackageType: "Image"
+      LoggingConfig:
+        LogFormat: "Text"
+        LogGroup: "/aws/lambda/RAiM-TTS-Lambda-dev"
+      RecursiveLoop: "Terminate"
+      EphemeralStorage:
+        Size: 512
+      Tags:
+      - Value: "Sign"
+        Key: "Team"
+      Architectures:
+      - "arm64"
+  LambdaPermissionFunctionRAiMAPILambdadev:
+    UpdateReplacePolicy: "Retain"
+    Type: "AWS::Lambda::Permission"
+    DeletionPolicy: "Retain"
+    Properties:
+      FunctionName: "arn:aws:lambda:ap-northeast-1:990442281360:function:RAiM-API-Lambda-dev"
+      Action: "lambda:InvokeFunction"
+      SourceArn: "arn:aws:execute-api:ap-northeast-1:990442281360:nqa57ts4di/*/POST/chat"
+      Principal: "apigateway.amazonaws.com"
+  LambdaFunctionRAiMCoreLambdadev:
+    UpdateReplacePolicy: "Retain"
+    Type: "AWS::Lambda::Function"
+    DeletionPolicy: "Retain"
+    Properties:
+      MemorySize: 256
+      Description: ""
+      TracingConfig:
+        Mode: "PassThrough"
+      Timeout: 120
+      RuntimeManagementConfig:
+        UpdateRuntimeOn: "Auto"
+      Handler: "index.handler"
+      Code:
+        S3Bucket:
+          Ref: "LambdaFunctionRAiMCoreLambdadevCodeS3Bucketxoam3"
+        S3Key:
+          Ref: "LambdaFunctionRAiMCoreLambdadevCodeS3KeyiW2Yd"
+      Role: "arn:aws:iam::990442281360:role/RAiM-ApiLambdaRole"
+      FileSystemConfigs: []
+      FunctionName: "RAiM-Core-Lambda-dev"
+      Runtime: "nodejs24.x"
+      PackageType: "Zip"
+      LoggingConfig:
+        LogFormat: "Text"
+        LogGroup: "/aws/lambda/RAiM-Core-Lambda-dev"
+      RecursiveLoop: "Terminate"
+      Environment:
+        Variables:
+          SUMMARIZE_ENABLED: "true"
+          SCENE_TABLE_NAME: "RAiM-FewShot-dev"
+          MANTLE_API_KEY_SECRET_ARN: "arn:aws:secretsmanager:ap-northeast-1:990442281360:secret:raim/dev/bedrock-api-key-YCKGge"
+          RAIM_PERSONA: "twitter"
+          BEDROCK_REGION: "ap-northeast-1"
+          MANTLE_SECRET_REGION: "ap-northeast-1"
+          REQUEST_STATE_TABLE_NAME: "RAiM-CoreRequest-dev"
+          RAIM_TIMEZONE: "Asia/Tokyo"
+          RAIM_VOICE_PROFILE: "tsumugi_parametric"
+          IMAGE_ALLOWED_CONTENT_TYPES: "image/jpeg,image/png,image/webp,image/gif"
+          TOOL_API_KEY_SECRET_ARN: "arn:aws:secretsmanager:ap-northeast-1:990442281360:secret:raim/dev/bedrock-api-key-YCKGge"
+          USER_SESSION_TABLE_NAME: "RAiM-UserSession-dev"
+          TOOLS_ENABLED: "true"
+          TTS_FUNCTION_NAME: "RAiM-TTS-SBV2-dev"
+          THREAD_MAX_MESSAGES: "200"
+          CONVERSATION_THREAD_TABLE_NAME: "RAiM-ConversationThread-dev"
+          SUMMARIZE_TOKEN_THRESHOLD: "8000"
+          SUMMARY_REQUEST_QUEUE_URL: "https://sqs.ap-northeast-1.amazonaws.com/990442281360/raim-summary-request-dev.fifo"
+          IMAGE_BUCKET_REGION: "ap-northeast-1"
+          MANTLE_MODEL: "google.gemma-4-31b"
+          MANTLE_REASONING_EFFORT: "low"
+          TITAN_EMBEDDING_DIMENSIONS: "1024"
+          TITAN_EMBEDDING_MODEL_ID: "amazon.titan-embed-text-v2:0"
+          FOLLOWUP_PERSONA_MODE: "digest"
+          FOLLOWUP_FEW_SHOT_COUNT: "0"
+          MAX_TOOL_TURNS: "2"
+          OPENAI_BASE_URL: "https://bedrock-mantle.us-east-1.api.aws/openai/v1"
+          IMAGE_BUCKET_NAME: "raim-images-dev-123456789012"
+          IMAGE_MAX_TOTAL_BYTES: "10485760"
+          MANTLE_API_KEY_SECRET_JSON_KEY: "apiKey"
+          RESPONSE_QUEUE_URL: "https://sqs.ap-northeast-1.amazonaws.com/990442281360/RAiM-CoreResponse-dev.fifo"
+          SUMMARIZE_MAX_TURNS: "20"
+          IMAGE_MAX_COUNT: "10"
+      EphemeralStorage:
+        Size: 512
+      Tags:
+      - Value: "Sign"
+        Key: "Team"
+      Architectures:
+      - "x86_64"
+  DynamoDBTableRAiMFewShotdev:
+    UpdateReplacePolicy: "Retain"
+    Type: "AWS::DynamoDB::Table"
+    DeletionPolicy: "Retain"
+    Properties:
+      SSESpecification:
+        SSEEnabled: false
+      TableName: "RAiM-FewShot-dev"
+      AttributeDefinitions:
+      - AttributeType: "S"
+        AttributeName: "id"
+      ContributorInsightsSpecification:
+        Enabled: false
+      BillingMode: "PAY_PER_REQUEST"
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: false
+      WarmThroughput:
+        ReadUnitsPerSecond: 12000
+        WriteUnitsPerSecond: 4000
+      KeySchema:
+      - KeyType: "HASH"
+        AttributeName: "id"
+      DeletionProtectionEnabled: false
+      TableClass: "STANDARD"
+      Tags:
+      - Value: "Sign"
+        Key: "Team"
+      TimeToLiveSpecification:
+        Enabled: false
