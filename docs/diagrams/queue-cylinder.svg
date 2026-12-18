@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 84" width="240" height="84" preserveAspectRatio="none">
+  <path d="M18 2H222C231 2 238 20 238 42S231 82 222 82H18C9 82 2 64 2 42S9 2 18 2Z"
+        fill="#fff3e9" stroke="#a85b2e" stroke-width="1.5" vector-effect="non-scaling-stroke"/>
+  <ellipse cx="18" cy="42" rx="16" ry="40" fill="none" stroke="#a85b2e" stroke-width="1.5"
+           vector-effect="non-scaling-stroke"/>
+</svg>
